@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>WebCraft - 정식 버전 1.1</title>
+<title>WebCraft - 정식 버전 1.2</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/neodgm/neodgm-webfont@latest/neodgm/style.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
 <style>
@@ -86,7 +86,7 @@ input.t{width:100%;padding:9px;background:#111;color:#fff;border:2px solid #666;
 <div id="tab"></div>
 
 <div class="ov" id="ovTitle" style="display:flex">
- <div id="versionBadge">정식 버전 1.1</div>
+ <div id="versionBadge">정식 버전 1.2</div>
  <div class="card">
   <div class="logoWrap"><h1>WebCraft</h1><div id="splash"></div></div>
   <div class="sub">멀티플레이 지원<br>16명과 함께하는 야생</div>
@@ -855,6 +855,105 @@ const bucketF=water=>(x,y)=>{
 const BUCKET_E=itm('양동이',bucketF(false),{bucket:1});
 const BUCKET_W=itm('물 양동이',bucketF(true),{bucket:2});
 rshp(['I I',' I '],{I:W_ING_I},BUCKET_E);
+/* ===================================================================
+   정식 버전 1.2 — 새 블록 대량 추가
+   · 번호는 저장된 맵과 호환되도록 기존 블록 뒤에만 붙습니다 (최대 1023)
+   · 빛을 내는 블록(emit)은 lum 만큼 주변까지 밝아집니다
+   · 종류: 빛 · 양털 · 기와 · 타일 · 대리석 · 벽지 · 금속 · 보석 · 자연 · 먹거리 · 투명 · 건축 재료
+   =================================================================== */
+const edgeV=(x,y)=>x===0||y===0||x===15||y===15;
+/* ---- 빛을 내는 블록 ---- */
+const V_NEON=(x,y,c)=>edgeV(x,y)?k3(c,.62):((x>3&&x<12&&y>3&&y<12)?k3(c,1.35):null);
+const V_GEML=(x,y,c)=>{const d=Math.abs(x-7.5)+Math.abs(y-7.5);return d>10.5?k3(c,.55):(d>8?k3(c,.8):(d>4?null:k3(c,1.4)))};
+[['주황 네온',[255,140,40],13],['노란 네온',[255,232,64],14],['분홍 네온',[255,112,190],13],['하늘 네온',[72,212,255],13]].forEach(([n,c,l])=>fxc(n,c,10,V_NEON,{emit:true,lum:l}));
+[['에메랄드 램프',[44,206,104]],['루비 램프',[226,40,62]],['사파이어 램프',[52,92,240]]].forEach(([n,c])=>fxc(n,c,8,V_GEML,{emit:true,lum:13}));
+fxc('호박빛 블록',[255,178,52],10,(x,y,c)=>((y%4===3)||((x+(((y>>2)&1)*2))%4===0))?k3(c,.74):null,{emit:true,lum:14});
+fxc('영혼 등불',[70,206,226],10,(x,y)=>(x<2||x>13||y<2||y>13)?[30,42,52]:(Math.hypot(x-7.5,y-7.5)<3.4?[214,255,255]:null),{emit:true,lum:13});
+fxc('별빛 블록',[18,24,72],6,(x,y)=>H(x,y,13)>.93?[255,255,255]:(H(x,y,14)>.88?[150,172,255]:null),{emit:true,lum:11});
+fxc('용암석',[44,30,28],14,(x,y)=>{const t=H(x>>1,y>>1,5);return t>.64?[255,120,26]:(t>.54?[204,62,18]:null)},{emit:true,lum:13});
+fxc('석영 램프',[250,246,234],6,(x,y)=>(edgeV(x,y)||x===7||x===8||y===7||y===8)?[214,208,190]:null,{emit:true,lum:15});
+fxc('황금 등불',[255,212,72],8,(x,y)=>(x<2||x>13||y<2||y>13)?[176,128,30]:(((x+y)%8===0)?[255,250,196]:null),{emit:true,lum:15});
+/* ---- 양털 나머지 8색 ---- */
+[['분홍 양털',[236,140,170]],['회색 양털',[70,76,80]],['연회색 양털',[150,150,146]],['하늘색 양털',[60,170,220]],['청록색 양털',[20,140,150]],['자홍색 양털',[190,70,180]],['연두색 양털',[110,190,30]],['갈색 양털',[100,64,36]]].forEach(([n,c])=>fxc(n,c,24,(x,y,c)=>H(x>>1,y>>1,3)>.72?k3(c,.88):(((x+y)%6===0)?k3(c,1.08):null)));
+/* ---- 한옥 기와 ---- */
+const V_ROOF=(x,y,c)=>{const o=((y>>2)&1)*4,xx=(x+o)%8;if(y%4===3)return k3(c,.6);if(xx===0)return k3(c,.8);return (y%4===0)?k3(c,1.16):null};
+[['빨간 기와',[170,64,50]],['파란 기와',[52,92,152]],['검은 기와',[48,50,56]],['초록 기와',[70,132,86]],['황토 기와',[198,152,98]],['흰 기와',[228,226,218]]].forEach(([n,c])=>fxc(n,c,10,V_ROOF));
+/* ---- 타일 ---- */
+const V_TILE=(x,y,c)=>(x%8===0||y%8===0)?k3(c,.7):((x%8===1||y%8===1)?k3(c,1.15):null);
+[['흰 타일',[238,238,240]],['검은 타일',[38,38,44]],['파란 타일',[50,100,190]],['초록 타일',[60,160,96]],['빨간 타일',[196,60,56]],['노란 타일',[236,200,60]]].forEach(([n,c])=>fxc(n,c,6,V_TILE));
+fxc('흑백 체크 타일',[240,240,240],4,(x,y)=>(((x>>3)+(y>>3))&1)?[32,32,38]:null);
+/* ---- 대리석 ---- */
+const V_MARB=(x,y,c)=>{const d=Math.sin(x*.55+y*.33+H(x>>3,y>>3,5)*6)+Math.sin(y*.47-x*.21+H(y>>3,x>>3,8)*5),dk=(c[0]+c[1]+c[2])<260,a=Math.abs(d);return a<.2?(dk?k3(c,2):k3(c,.7)):(a<.42?(dk?k3(c,1.4):k3(c,.9)):null)};
+[['흰 대리석',[238,238,236]],['검은 대리석',[40,40,46]],['붉은 대리석',[168,60,56]],['초록 대리석',[60,130,92]],['분홍 대리석',[232,176,188]]].forEach(([n,c])=>fxc(n,c,5,V_MARB));
+/* ---- 벽지 ---- */
+fxc('노란 줄무늬 벽지',[238,214,130],6,(x,y)=>(x%6<2)?[222,190,96]:null);
+fxc('분홍 꽃무늬 벽지',[244,206,214],6,(x,y)=>{const dx=(x%8)-4,dy=(y%8)-4;return (dx===0&&dy===0)?[255,222,70]:((Math.abs(dx)+Math.abs(dy)<=1)?[214,84,124]:null)});
+fxc('파란 물방울 벽지',[196,220,242],6,(x,y)=>((x%6===2||x%6===3)&&(y%6===2||y%6===3))?[90,140,210]:null);
+fxc('초록 줄무늬 벽지',[200,226,196],6,(x,y)=>(x%6<2)?[150,196,140]:null);
+fxc('빨간 격자 벽지',[228,196,190],6,(x,y)=>(x%8===0||y%8===0)?[176,70,64]:null);
+fxc('베이지 마름모 벽지',[232,220,196],6,(x,y)=>(((x+y)%8===0)||((x-y+16)%8===0))?[196,172,130]:null);
+/* ---- 금속 ---- */
+const V_RIV=(x,y,c)=>edgeV(x,y)?k3(c,.7):(((x===2||x===13)&&(y===2||y===13))?k3(c,1.35):(((x+y)%9===0)?k3(c,.9):null));
+fxc('강철 블록',[172,176,184],6,(x,y,c)=>edgeV(x,y)?k3(c,.72):((y%3===0)?k3(c,1.07):null));
+fxc('리벳 철판',[150,154,162],6,V_RIV);
+fxc('황동 블록',[216,172,72],8,(x,y,c)=>edgeV(x,y)?k3(c,.74):(((x+y)%7===0)?k3(c,1.12):null));
+fxc('검은 철판',[54,56,62],6,V_RIV);
+fxc('구리 격자',[198,108,72],8,(x,y,c)=>(x%4===0||y%4===0)?k3(c,1.08):k3(c,.7));
+fxc('은 블록',[226,230,238],6,(x,y,c)=>edgeV(x,y)?k3(c,.78):((((x>>2)+(y>>2))&1)?k3(c,1.04):null));
+/* ---- 보석 · 은: 블록 + 광석 + 아이템 (9개 = 블록, 광석은 돌려서 캠) ---- */
+const V_GEMT=(x,y,c)=>edgeV(x,y)?k3(c,.6):((((x+y)%8)<2)?k3(c,1.35):((((x-y+16)%8)<2)?k3(c,.82):null));
+fxc('루비 블록',[214,30,56],10,V_GEMT);
+fxc('사파이어 블록',[40,80,220],10,V_GEMT);
+fxc('토파즈 블록',[250,200,50],10,V_GEMT);
+fxc('오닉스 블록',[30,28,36],10,V_GEMT);
+const V_RUBY=itm('루비',gemF([226,40,62])),V_SAPH=itm('사파이어',gemF([52,92,240])),V_TOPAZ=itm('토파즈',gemF([250,200,52])),V_SING=itm('은 주괴',ingF([214,220,230]));
+const V_ORE_S=fxc('은 광석',STN_C,26,oreB([220,226,236],[255,255,255]));
+const V_ORE_R=fxc('루비 광석',STN_C,26,oreB([222,40,70],[255,150,160]));
+const V_ORE_B=fxc('사파이어 광석',STN_C,26,oreB([60,100,240],[160,190,255]));
+const V_ORE_T=fxc('토파즈 광석',STN_C,26,oreB([250,200,50],[255,240,150]));
+Object.assign(W_DROPMAP,{[V_ORE_R]:V_RUBY,[V_ORE_B]:V_SAPH,[V_ORE_T]:V_TOPAZ});
+rsls([V_ORE_S,RFUEL],V_SING,1,1);
+for(const [it,bl] of [[V_RUBY,'루비 블록'],[V_SAPH,'사파이어 블록'],[V_TOPAZ,'토파즈 블록'],[V_SING,'은 블록']]){rshp(['III','III','III'],{I:it},RIDN(bl));rsls([RIDN(bl)],it,9)}
+/* ---- 자연 ---- */
+{const sn=xt([134,96,64],30,null,(x,y)=>(y<4+((x*7)%2))?[240,244,250]:null);XID['눈 덮인 잔디']=defx('눈 덮인 잔디',T.snow,sn,T.dirt)}
+{const pt=xt([156,124,76],16,null,(x,y)=>H(x>>1,y>>1,8)>.8?[132,102,60]:null),ps=xt([134,96,64],30,null,(x,y)=>y<2?[116,150,60]:null);XID['잔디 길']=defx('잔디 길',pt,ps,T.dirt)}
+{const ft=xt([92,60,38],10,null,(x,y)=>(y%4===0)?[62,40,26]:null);XID['농지']=defx('농지',ft,T.dirt,T.dirt)}
+fxc('화산암',[62,56,56],18,(x,y)=>H(x>>1,y>>1,9)>.84?[30,26,26]:null);
+xc('얼음 벽돌',[160,206,244],10,'b');
+xc('눈 벽돌',[236,240,246],8,'b');
+fxc('빨간 버섯 블록',[196,44,40],14,(x,y)=>{const sx=(x+((y>>3)*4))%8,sy=y%8;return (sx>=2&&sx<=4&&sy>=2&&sy<=4)?[246,240,230]:null});
+fxc('갈색 버섯 블록',[150,104,70],14,(x,y)=>{const sx=(x+((y>>3)*4))%8,sy=y%8;return (sx>=2&&sx<=4&&sy>=2&&sy<=4)?[196,156,112]:null});
+xc('버섯 줄기',[232,226,210],8,'l');
+fxc('벌집 블록',[236,172,40],12,(x,y,c)=>((y%6===0)||((x+(((y/6|0)%2)*3))%6===0))?k3(c,.7):null);
+cube('꿀 블록',xt([250,190,40,170],6,null,(x,y)=>edgeV(x,y)?[220,150,20,235]:((x>3&&x<12&&y>3&&y<12)?[255,214,90,150]:null)),{trans:true});
+[['분홍 산호 블록',[232,112,162]],['보라 산호 블록',[150,72,192]],['노란 산호 블록',[238,202,52]],['빨간 산호 블록',[216,58,58]],['파란 산호 블록',[62,102,222]]].forEach(([n,c])=>fxc(n,c,10,(x,y,c)=>{const t=H(x>>1,y>>1,6);return t>.66?k3(c,1.18):(t<.25?k3(c,.78):null)}));
+fxc('구름 블록',[248,250,255],8,(x,y)=>H(x>>2,y>>2,7)>.68?[230,236,248]:null);
+/* ---- 먹거리 모양 블록 ---- */
+fxc('사탕 블록',[248,240,240],4,(x,y)=>((((x+y)>>2)&1)?[222,52,62]:null));
+fxc('초콜릿 블록',[96,58,38],8,(x,y)=>(x%8===0||y%8===0)?[62,36,22]:((x%8===1||y%8===1)?[132,88,58]:null));
+fxc('치즈 블록',[248,204,72],8,(x,y)=>(H(x>>2,y>>2,3)>.72&&(x&3)<3&&(y&3)<3)?[212,160,38]:null);
+fxc('쿠키 블록',[198,142,82],10,(x,y)=>H(x>>1,y>>1,4)>.82?[72,42,26]:null);
+{const ct=xt([250,244,236],4,null,(x,y)=>(Math.hypot(x-7.5,y-7.5)<2.2)?[226,58,84]:(edgeV(x,y)?[236,228,214]:null)),cs=xt([236,200,132],8,null,(x,y)=>(y<3)?[250,244,236]:((y>=7&&y<=8)?[250,244,236]:((y>=9&&y<=10)?[212,70,92]:null))),cb=xt([236,200,132],8,null);XID['케이크 블록']=defx('케이크 블록',ct,cs,cb)}
+/* ---- 투명 블록 ---- */
+cube('서리 낀 유리',xt([220,236,248,110],0,null,(x,y)=>edgeV(x,y)?[238,246,255,235]:(H(x,y,3)>.72?[255,255,255,190]:null)),{trans:true});
+cube('금 간 유리',xt([200,225,235,70],0,null,(x,y)=>edgeV(x,y)?[220,236,244,230]:((Math.abs(((x-y*.6+32)%9)-4)<.55&&H(x>>1,y>>1,2)>.35)?[240,250,255,225]:null)),{trans:true});
+cube('격자 유리',xt([200,225,235,60],0,null,(x,y)=>(edgeV(x,y)||x===7||x===8||y===7||y===8)?[150,160,172,240]:null),{trans:true});
+cube('한지 창호',xt([250,244,226,205],0,null,(x,y)=>(edgeV(x,y)||x%8===0||y%8===0)?[126,92,52,255]:null),{trans:true});
+cube('호박색 유리',xt([255,178,44,90],0,null,(x,y)=>edgeV(x,y)?[255,200,80,235]:((((x+y)%8===0)&&x<8)?[255,255,255,130]:null)),{trans:true});
+/* ---- 건축 재료 ---- */
+fxc('격자 마루',[170,128,78],10,(x,y,c)=>((((x>>3)+(y>>3))&1)?(x%4===3):(y%4===3))?k3(c,.66):null);
+fxc('헤링본 마루',[152,110,66],10,(x,y,c)=>(((x+y)%8===0)||((x-y+16)%8===0))?k3(c,.7):null);
+xc('흙벽돌',[178,130,90],10,'b');
+xc('황토 벽돌',[202,162,112],10,'b');
+xc('푸른 벽돌',[72,102,152],10,'b');
+xc('검은 벽돌',[46,46,52],8,'b');
+fxc('회반죽',[238,232,218],10,(x,y)=>H(x>>1,y>>1,6)>.86?[222,214,198]:null);
+xc('짚 지붕',[212,174,78],18,'h');
+fxc('단청 빨강',[172,42,38],8,(x,y)=>(y===2||y===13)?[232,192,72]:((Math.abs(x-7.5)+Math.abs(y-7.5)<=3)?[44,132,112]:null));
+fxc('단청 파랑',[42,92,152],8,(x,y)=>(y===2||y===13)?[232,192,72]:((Math.abs(x-7.5)+Math.abs(y-7.5)<=3)?[214,62,52]:null));
+fxc('대나무 매트',[216,198,112],10,(x,y,c)=>(((x+y)%4)<2)?k3(c,.84):null);
+fxc('모자이크 석재',[150,150,150],6,(x,y)=>{const q=H(x>>2,y>>2,11);return (x%4===0||y%4===0)?[96,96,100]:(q<.25?[170,160,142]:(q<.5?[132,132,142]:(q<.75?[162,142,130]:null)))});
+
 const NB=DEF.length-1,B_WATER=10,B_BED=13;
 /* ---- 중첩(스택) 규칙: 원작처럼 도구·방어구·인챈트된 것·침대·부싯돌과 라이터는 1개, 나머지는 64개까지 ---- */
 const STK=new Uint8Array(NB+1);
@@ -1998,112 +2097,166 @@ function pickBlock(){if(SVMODE)return;const h=ray(6);if(!h)return;const pb=BASEO
 /* ===================== 소리 ===================== */
 /* 파일 없이 브라우저가 직접 만들어 내는 소리 — 재질(돌·나무·흙·풀·모래·자갈·유리·금속·천·눈·잎·물)마다 다른 소리,
    부술 때 / 놓을 때 / 걸을 때 / 착지할 때 모두 다르게 나고, 다른 사람이 근처에서 블록을 만지거나 걸어도 거리·방향에 맞게 들립니다 */
-let actx=null,amaster=null,aWhite=null,aBrown=null;const sndLast={};
+let actx=null,amaster=null,aWhite=null,aBrown=null,aPink=null,aRevIn=null;const sndLast={};
+let aDist=0,aDistT=0; // 먼 소리: relSnd 가 거리를 적어 두면 바로 뒤의 aOut 이 읽어서 공기 흡수(먹먹함)·소리 지연·잔향을 적용
 function aud(){
  try{
   if(!actx){
    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
    actx=new AC();
-   const cp=actx.createDynamicsCompressor();cp.threshold.value=-16;cp.knee.value=18;cp.ratio.value=5;cp.attack.value=.003;cp.release.value=.2;
-   amaster=actx.createGain();amaster.gain.value=.9;amaster.connect(cp);cp.connect(actx.destination);
-   const n=actx.sampleRate*2|0;aWhite=actx.createBuffer(1,n,actx.sampleRate);aBrown=actx.createBuffer(1,n,actx.sampleRate);
-   const w=aWhite.getChannelData(0),br=aBrown.getChannelData(0);let l=0;
-   for(let i=0;i<n;i++){const r=Math.random()*2-1;w[i]=r;l=(l+.03*r)/1.03;br[i]=l*3.2}
+   const cp=actx.createDynamicsCompressor();cp.threshold.value=-14;cp.knee.value=20;cp.ratio.value=4;cp.attack.value=.002;cp.release.value=.18;
+   amaster=actx.createGain();amaster.gain.value=.85;amaster.connect(cp);cp.connect(actx.destination);
+   const sr=actx.sampleRate,n=sr*2|0;aWhite=actx.createBuffer(1,n,sr);aBrown=actx.createBuffer(1,n,sr);aPink=actx.createBuffer(1,n,sr);
+   const w=aWhite.getChannelData(0),br=aBrown.getChannelData(0),pk=aPink.getChannelData(0);let l=0,b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,ss=0;
+   for(let i=0;i<n;i++){const r=Math.random()*2-1;w[i]=r;l=(l+.03*r)/1.03;br[i]=l*3.2;
+    b0=.99886*b0+r*.0555179;b1=.99332*b1+r*.0750759;b2=.96900*b2+r*.1538520;b3=.86650*b3+r*.3104856;b4=.55000*b4+r*.5329522;b5=-.7616*b5-r*.0168980;
+    const p=b0+b1+b2+b3+b4+b5+b6+r*.5362;b6=r*.115926;pk[i]=p;ss+=p*p}
+   const k=.577/Math.sqrt(ss/n);for(let i=0;i<n;i++)pk[i]*=k; // 핑크 잡음: 자연스러운 '쉬익' (흰 잡음과 같은 크기로 맞춤)
+   /* 잔향(리버브): 초기 반사 + 점점 어두워지며 사라지는 꼬리 */
+   const len=sr*1.5|0,ir=actx.createBuffer(2,len,sr);
+   for(let c=0;c<2;c++){const d=ir.getChannelData(c);let lp=0;
+    for(let i=0;i<len;i++){const t=i/sr,kk=Math.min(.97,.25+t*.5);lp=lp*kk+(Math.random()*2-1)*(1-kk);d[i]=lp*Math.exp(-t*4.4)*(t<.004?t/.004:1)}
+    [.011,.019,.027,.041,.058].forEach((tt,j)=>{const p=(tt*(1+c*.07)*sr)|0;if(p<len)d[p]+=(j%2?-1:1)*.5/(1+j*.4)});
+   }
+   const cv=actx.createConvolver();cv.buffer=ir;const rg=actx.createGain();rg.gain.value=.55;aRevIn=actx.createGain();aRevIn.connect(cv);cv.connect(rg);rg.connect(amaster);
   }
   if(actx.state==='suspended')actx.resume().catch(()=>{});
   return actx;
  }catch(e){return null}
 }
-function aOut(v,pan){ // 소리 하나가 지나갈 통로 (크기 + 좌우 위치)
+function aOut(v,pan){ // 소리 하나가 지나갈 통로 (크기 · 거리에 따른 먹먹함/지연 · 좌우 위치 · 잔향)
  const c=aud();if(!c||!(v>.004))return null;
+ const dist=(performance.now()-aDistT<8)?aDist:0;aDistT=0;
  const g=c.createGain();g.gain.value=v;let n=g;
- if(pan&&c.createStereoPanner){const p=c.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));g.connect(p);n=p}
- n.connect(amaster);return g;
+ if(dist>1.5){const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=Math.max(1200,15000/(1+dist*.28));lp.Q.value=.3;n.connect(lp);n=lp;
+  if(c.createDelay){const dl=c.createDelay(.3);dl.delayTime.value=Math.min(.25,dist/343);n.connect(dl);n=dl}}
+ if(pan&&c.createStereoPanner){const p=c.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));n.connect(p);n=p}
+ n.connect(amaster);
+ if(aRevIn){const s=c.createGain();s.gain.value=Math.min(.55,.16+dist*.012);n.connect(s);s.connect(aRevIn)}
+ return g;
 }
 function aN(o,type,f,q,gn,d,t0,f2,brown){ // 필터를 거친 잡음 한 번 (바스락·쿵·딱 소리의 재료)
- const c=actx,t=c.currentTime+(t0||0),s=c.createBufferSource();s.buffer=brown?aBrown:aWhite;
- const fl=c.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);fl.Q.value=q;
- const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(gn,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+ const c=actx,t=c.currentTime+(t0||0),s=c.createBufferSource();s.buffer=brown?aBrown:((f>2400||type==='highpass')?aWhite:aPink);
+ const ff=f*(.97+Math.random()*.06),fl=c.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(ff,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);fl.Q.value=q;
+ const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(gn,t+.0018);g.gain.exponentialRampToValueAtTime(.0001,t+d);
  s.connect(fl);fl.connect(g);g.connect(o);s.start(t,Math.random()*1.4,d+.03);
 }
 function aT(o,wave,f,gn,d,t0,f2,att){ // 울리는 소리 한 번 (나무 두드리는 소리·종소리의 재료)
- const c=actx,t=c.currentTime+(t0||0),os=c.createOscillator();os.type=wave;os.frequency.setValueAtTime(f,t);if(f2)os.frequency.exponentialRampToValueAtTime(f2,t+d);
- const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(gn,t+(att||.004));g.gain.exponentialRampToValueAtTime(.0001,t+d);
+ const c=actx,t=c.currentTime+(t0||0),os=c.createOscillator();os.type=wave;const ff=f*(1+(Math.random()-.5)*.012);os.frequency.setValueAtTime(ff,t);if(f2)os.frequency.exponentialRampToValueAtTime(f2,t+d);
+ const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(gn,t+(att||.003));g.gain.exponentialRampToValueAtTime(.0001,t+d);
  os.connect(g);g.connect(o);os.start(t);os.stop(t+d+.04);
+}
+function aM(o,f0,rat,gn,d,t0){ // 물체를 때렸을 때 울리는 소리: 여러 진동 모드(비정수배 음) — 높은 모드일수록 빨리 사라짐
+ for(let i=0;i<rat.length;i++){const f=f0*rat[i];if(f>15000)break;aT(o,'sine',f,gn/(1+i*.55),d/(1+i*.65),t0||0,0,.0015)}
 }
 const MATC=new Map();
 function matOf(b){ // 블록 이름으로 재질 알아내기
  let m=MATC.get(b);if(m)return m;
  const d=DEF[b]||{},n=d.name||'';m='stone';
  if(b===B_WATER)m='water';
- else if(/나뭇잎/.test(n))m='leaves';
+ else if(/나뭇잎|[가-힣]+ 잎$|단풍잎/.test(n))m='leaves';
+ else if(/ 카펫$/.test(n))m='carpet';
+ else if(/건초|짚 지붕|대나무 매트/.test(n))m='hay';
+ else if(/진흙$|^농지$|영혼 흙/.test(n))m='mud';
+ else if(/얼음/.test(n))m='ice';
  else if(/^(잔디|균사체|포드졸|이끼 블록|호박|수박|선인장)|건초/.test(n))m='grass';
- else if(/^(흙|거친 흙|점토|진흙)$/.test(n))m='dirt';
+ else if(/^(흙|거친 흙|점토|진흙|농지)$/.test(n))m='dirt';
  else if(/모래$/.test(n))m='sand';
  else if(/자갈/.test(n))m='gravel';
  else if(/^눈|눈 블록/.test(n))m='snow';
- else if(/(철|금|구리|다이아몬드|에메랄드|네더라이트) 블록$|철창|모루|철문|컴퓨터|슈퍼블록|^TV|^디스플레이/.test(n)||d.iron)m='metal';
- else if(d.trans||/유리|얼음|발광석|램프|네온|바다 랜턴|등불 블록|버섯등|개구리등/.test(n))m='glass';
+ else if(/(철|금|구리|다이아몬드|에메랄드|네더라이트) 블록$|(강철|황동|은|루비|사파이어|토파즈|오닉스) 블록$|철판|구리 격자|철창|모루|철문|컴퓨터|슈퍼블록|^TV|^디스플레이/.test(n)||d.iron)m='metal';
+ else if(d.trans||/유리|얼음|발광석|램프|네온|바다 랜턴|등불 블록|버섯등|개구리등|등불|호박빛|별빛/.test(n))m='glass';
  else if(/슬라임/.test(n))m='slime';
- else if(/양털|카펫|침대|소파|스펀지/.test(n)||(typeof FURN!=='undefined'&&FURN[b]&&FURN[b].t==='sofa'))m='cloth';
- else if(/통나무|판자|나무|사다리|책장|^책$|상자|서랍|의자|테이블|책상|주크박스|재생기|울타리|횃불|문$|호박등|제작대|인챈트/.test(n)||(typeof DINFO!=='undefined'&&DINFO[b]))m='wood';
+ else if(/타일|기와|테라코타|대리석|석영|매끄러운|윤나는|연마된|프리즈머린/.test(n)&&!/광석/.test(n))m='tile';
+ else if(/네더랙|네일륨|와트 블록/.test(n))m='nether';
+ else if(/양털|카펫|침대|소파|스펀지|사탕|초콜릿|치즈|케이크|쿠키|구름/.test(n)||(typeof FURN!=='undefined'&&FURN[b]&&FURN[b].t==='sofa'))m='cloth';
+ else if(/통나무|판자|마루|단청|나무|사다리|책장|^책$|상자|서랍|의자|테이블|책상|주크박스|재생기|울타리|횃불|문$|호박등|제작대|인챈트/.test(n)||(typeof DINFO!=='undefined'&&DINFO[b]))m='wood';
  MATC.set(b,m);return m;
 }
 function matSnd(kind,m,v,pan){ // kind: break(부술 때) place(놓을 때) step(걸을 때) land(착지)
  const now=performance.now();if(kind==='step'||kind==='land'){if(now-(sndLast.s||0)<70)return;sndLast.s=now}
  const o=aOut(v,pan);if(!o)return;
- const r=.88+Math.random()*.24,br=kind==='break',pl=kind==='place',st=kind==='step',ld=kind==='land';
- const big=br?1:ld?1.25:pl?.8:.55,R=Math.random;
+ const R=Math.random,br=kind==='break',pl=kind==='place',st=kind==='step',ld=kind==='land';
+ sndLast.f=!sndLast.f;const r=(.9+R()*.2)*(st?(sndLast.f?1.05:.95):1); // 왼발/오른발 음높이 차이 + 매번 조금씩 다르게
+ const big=(br?1:ld?1.3:pl?.75:.5)*(.88+R()*.24);
  switch(m){
- case 'wood':{const f=(br?210:st?150:ld?120:190)*r;
-  aT(o,'triangle',f,.5*big,br?.14:.09,0,f*.62);aT(o,'sine',f*2.1,.2*big,.06,0,f*1.5);aN(o,'bandpass',900*r,1.6,.3*big,.08);
-  if(br){aN(o,'highpass',2600,.8,.25,.04,.01);for(let i=0;i<3;i++)aN(o,'bandpass',1600+R()*1800,4,.14,.025,.05+R()*.12)}break}
+ case 'wood':{const f=(br?190:st?140:ld?110:170)*r;
+  aM(o,f,[1,2.4,4.6,7.3],.5*big,br?.17:.1);aT(o,'sine',f*.5,.3*big,.09,0,f*.35);
+  aN(o,'bandpass',1100*r,1.4,.32*big,.05);aN(o,'highpass',3500,.7,.16*big,.012);
+  if(br){aN(o,'highpass',2600,.8,.3,.035,.01);for(let i=0;i<4;i++)aN(o,'bandpass',1800+R()*2600,5,.12,.025,.03+R()*.18)}break}
  case 'dirt':
-  aN(o,'lowpass',(br?900:700)*r,.7,.6*big,br?.22:.12,0,300,true);aN(o,'bandpass',1800*r,.6,.12*big,.07);
-  if(br)for(let i=0;i<3;i++)aN(o,'lowpass',1200,.5,.2,.05,.04+R()*.12,0,true);break;
+  aN(o,'lowpass',(br?700:600)*r,.7,.75*big,br?.22:.12,0,250,true);aN(o,'bandpass',1500*r,.9,.1*big,.04);
+  for(let i=0;i<(br?5:2);i++)aN(o,'bandpass',1400+R()*1400,1,.1,.03,.03+R()*.18);break;
  case 'grass':
-  aN(o,'bandpass',(st?2400:2000)*r,.7,.22*big,br?.2:.11,0,1200);aN(o,'lowpass',500,.6,.3*big,.08,0,0,true);
-  if(br)for(let i=0;i<3;i++)aN(o,'bandpass',2600+R()*1500,.8,.12,.06,.04+R()*.14);break;
- case 'sand':aN(o,'bandpass',3200*r,.5,.28*big,br?.28:.14,0,1800);aN(o,'lowpass',600,.5,.25*big,.1,0,0,true);break;
- case 'gravel':{const n=br?7:4;for(let i=0;i<n;i++)aN(o,'bandpass',1800+R()*3200,2.5,.28*big,.03+R()*.03,i*(br?.03:.025)+R()*.01);aN(o,'lowpass',700,.6,.3*big,.1,0,0,true);break}
+  aN(o,'bandpass',3000*r,.6,.2*big,br?.2:.12,0,1800);aN(o,'bandpass',5200*r,.7,.08*big,.07);aN(o,'lowpass',420,.6,.28*big,.09,0,0,true);
+  if(br)for(let i=0;i<4;i++)aN(o,'bandpass',3500+R()*3000,.8,.12,.05,.03+R()*.18);break;
+ case 'sand':
+  aN(o,'bandpass',4200*r,.4,.22*big,br?.3:.16,0,2200);aN(o,'lowpass',900,.5,.25*big,.1,0,0,true);
+  for(let i=0;i<(br?7:3);i++)aN(o,'bandpass',5000+R()*3000,1,.07,.012,R()*.2);break;
+ case 'gravel':{const n=br?10:5;
+  for(let i=0;i<n;i++)aN(o,'bandpass',2200+R()*4200,3,.26*big,.02+R()*.025,i*.02+R()*.02);
+  aN(o,'lowpass',800,.6,.3*big,.1,0,0,true);aN(o,'highpass',4000,.8,.14*big,.015);break}
  case 'glass':
-  if(br){for(let i=0;i<9;i++)aN(o,'highpass',4500+R()*3000,1,.22,.03+R()*.05,R()*.3);[2300,3100,4300,5500].forEach((f,i)=>aT(o,'sine',f*r*(1+R()*.05),.12,.18+i*.05,R()*.03))}
-  else{aT(o,'sine',3300*r,.18*big,.1);aT(o,'sine',4900*r,.1*big,.07);aN(o,'highpass',5000,1,.15*big,.03)}break;
- case 'metal':[520,830,1370,2210].forEach((f,i)=>aT(o,'sine',f*r,.16*big/(1+i*.3),(br?.4:.28)-i*.03));aN(o,'highpass',3000,1,.25*big,.025);aT(o,'sine',110,.25*big,.08,0,70);break;
- case 'cloth':aN(o,'lowpass',900*r,.6,.35*big,.14,0,350,true);aN(o,'bandpass',2500,.5,.05*big,.08);break;
- case 'snow':for(let i=0;i<(br?4:2);i++)aN(o,'bandpass',3500*r,.6,.2*big,.05,i*.035);aN(o,'lowpass',500,.5,.2*big,.08,0,0,true);break;
- case 'leaves':for(let i=0;i<(br?5:3);i++)aN(o,'bandpass',3800+R()*1500,.7,.15*big,.07,i*.04+R()*.02);break;
- case 'water':aN(o,'bandpass',900,.9,.35*big,.28,0,2400);for(let i=0;i<3;i++)aT(o,'sine',300+R()*400,.08*big,.08,.03+i*.05,900+R()*600);break;
- case 'slime':aT(o,'sine',160*r,.5*big,.18,0,380);aN(o,'lowpass',700,2,.3*big,.12,0,200,true);break;
+  if(br){aN(o,'highpass',3000,.8,.5,.05);for(let i=0;i<14;i++)aN(o,'highpass',4500+R()*3500,1,.18,.02+R()*.06,R()*.35);
+   for(let i=0;i<5;i++)aM(o,2200+R()*3200,[1,2.7],.09,.2+R()*.3,R()*.25)}
+  else{aM(o,3300*r,[1,2.32,4.1],.16*big,.18);aN(o,'highpass',5500,1,.15*big,.02)}break;
+ case 'metal':{const f=(br?460:380)*r;aM(o,f,[1,2.76,5.4,8.93,13.3],.22*big,br?.7:st?.25:.45);aN(o,'highpass',3000,1,.3*big,.02);aT(o,'sine',120*r,.2*big,.09,0,80);break}
+ case 'cloth':aN(o,'lowpass',1000*r,.5,.4*big,.13,0,400,true);aN(o,'bandpass',2800,.5,.05*big,.07);break;
+ case 'snow':
+  for(let i=0;i<(br?6:3);i++)aN(o,'bandpass',3200*r,1.2,.22*big,.025,i*.03+R()*.02);aN(o,'lowpass',700,.5,.2*big,.09,0,0,true);break;
+ case 'leaves':
+  for(let i=0;i<(br?6:4);i++)aN(o,'bandpass',4200+R()*2000,.8,.12*big,.05+R()*.03,i*.035+R()*.02);aN(o,'bandpass',2600,.6,.08*big,.18);break;
+ case 'water':
+  aN(o,'bandpass',1000,.8,.3*big,.3,0,2600);aN(o,'highpass',5500,.8,.1*big,.12);
+  for(let i=0;i<4;i++){const bf=400+R()*800;aT(o,'sine',bf,.07*big,.07+R()*.05,.02+i*.04+R()*.03,bf*1.8)}break;
+ case 'slime':aT(o,'sine',150*r,.45*big,.2,0,420);aT(o,'sine',260*r,.2*big,.14,.05,90);aN(o,'lowpass',700,2,.25*big,.14,0,200,true);break;
+case 'ice':
+  aN(o,'highpass',4500,.8,.25*big,.012);aM(o,(br?2600:st?1800:2200)*r,[1,2.7,5.2],.14*big,br?.35:.16);aN(o,'bandpass',1800*r,1.5,.2*big,.05);aT(o,'sine',120*r,.3*big,.08,0,60);
+  if(st)aN(o,'bandpass',3600,3,.1,.03,.03);if(br)for(let i=0;i<8;i++)aN(o,'highpass',4500+R()*3000,1,.16,.02+R()*.04,R()*.3);break;
+ case 'tile':
+  aN(o,'highpass',3200,.9,.3*big,.012);aM(o,(br?900:st?700:800)*r,[1,2.9,5.9],.3*big,br?.2:.1);aN(o,'bandpass',1800*r,1.5,.28*big,.04);aT(o,'sine',150*r,.3*big,.07,0,80);
+  if(br)for(let i=0;i<5;i++)aN(o,'bandpass',3000+R()*3500,4,.15,.02,.03+R()*.2);break;
+ case 'mud':
+  aN(o,'lowpass',500*r,.8,.7*big,.16,0,180,true);aN(o,'bandpass',900,2,.14*big,.08,.02,350);aT(o,'sine',200+R()*150,.08*big,.09,.03,400+R()*200);break;
+ case 'carpet':aN(o,'lowpass',700*r,.5,.3*big,.1,0,300,true);aN(o,'bandpass',2200,.5,.03*big,.05);break;
+ case 'hay':for(let i=0;i<(br?6:3);i++)aN(o,'bandpass',3000+R()*2500,1.2,.16*big,.04+R()*.03,i*.03+R()*.02);aN(o,'lowpass',500,.5,.2*big,.08,0,0,true);break;
+ case 'nether':aN(o,'bandpass',1500*r,1.2,.35*big,.1);for(let i=0;i<(br?6:3);i++)aN(o,'bandpass',2500+R()*3000,3,.14,.02+R()*.02,i*.025+R()*.02);aT(o,'sine',90*r,.35*big,.1,0,50);break;
  default:{ // 돌
-  aN(o,'bandpass',(br?1500:st?1100:1300)*r,1.1,.5*big,br?.2:.09);aN(o,'highpass',3800,.7,.22*big,.035);aT(o,'sine',(br?120:100)*r,.45*big,br?.16:.1,0,55);
-  if(br)for(let i=0;i<4;i++)aN(o,'bandpass',2200+R()*2600,3,.18,.03,.03+R()*.16);}
+  aN(o,'highpass',3800,.7,.25*big,.015);aN(o,'bandpass',(br?1400:st?1000:1200)*r,1.2,.45*big,br?.18:.09);
+  aM(o,(br?240:200)*r,[1,1.59,2.14],.22*big,.14);aT(o,'sine',110*r,.5*big,br?.14:.1,0,50);
+  if(br){aN(o,'lowpass',400,.6,.35,.25,0,0,true);for(let i=0;i<5;i++)aN(o,'bandpass',3000+R()*3000,4,.16,.025,.03+R()*.27)}}
  }
+ if(st){ // 걸음: 뒤꿈치 → 앞꿈치 두 번 닿음 / 달리면 발끝이 쓸리는 소리 / 웅크리면 아주 조용히
+  const soft=v<.3,run=v>.7,SOFTM={dirt:1,grass:1,sand:1,snow:1,mud:1,cloth:1,carpet:1,hay:1,leaves:1,slime:1};
+  if(!soft&&m!=='water'&&m!=='metal'&&m!=='glass'){if(SOFTM[m])aN(o,'lowpass',900*r,.7,.2*big,.05,.07,0,true);else aN(o,'bandpass',1400*r,1.4,.13*big,.03,.075)}
+  if(run&&m!=='water')aN(o,'bandpass',2200*r,.8,.1*big,.07,.02)}
 }
 function blkSnd(kind,b,v,pan){if(b)matSnd(kind,matOf(b),v==null?1:v,pan||0)}
 function stepSndLand(v){const b=getBlock(Math.floor(P.x),Math.floor(P.y-.15),Math.floor(P.z));if(b&&b!==B_WATER)matSnd('land',matOf(b),v,0)}
 function stepSnd(vol){const b=getBlock(Math.floor(P.x),Math.floor(P.y-.15),Math.floor(P.z));if(b&&b!==B_WATER)blkSnd('step',b,vol)}
 function doorSnd(open,iron,v,pan){
- const o=aOut(v==null?.9:v,pan||0);if(!o)return;
- if(iron){aT(o,'square',140,.1,.1);[480,760,1210].forEach(f=>aT(o,'sine',f,.1,.3,.02));aN(o,'highpass',2800,1,.2,.03);return}
- aT(o,'sawtooth',open?170:240,.05,.2,0,open?260:150,.03);aT(o,'triangle',170,.5,.1,open?.17:.2,90);aN(o,'bandpass',800,1.2,.35,.08,open?.17:.2);
+ const o=aOut(v==null?.9:v,pan||0);if(!o)return;const R=Math.random;
+ if(iron){aN(o,'highpass',2800,1,.25,.03);aT(o,'square',140,.1,.1);aM(o,300*(.95+R()*.1),[1,2.76,5.4,8.9],.2,.5,.02);aT(o,'sine',90,.3,.12,open?.0:.16,55);return}
+ // 나무 문: 삐걱(경첩) → 쿵(문틀에 닿음) → 딸깍(걸쇠)
+ aT(o,'sawtooth',open?150:230,.04,.26,0,open?240:140,.04);aN(o,'bandpass',900,6,.05,.26,0,open?1500:600);
+ const t=open?.2:.24;aM(o,150*(.95+R()*.1),[1,2.4,4.6],.5,.12,t);aN(o,'bandpass',800,1.2,.35,.08,t);aN(o,'highpass',3200,.8,.18,.012,t+.01);
 }
-function popSnd(){const o=aOut(.8,0);if(!o)return;aT(o,'sine',520,.22,.09,0,1150);aN(o,'bandpass',3000,1,.05,.02)} // 아이템 줍는 '뽁'
-function hitSnd(){const o=aOut(.9,0);if(!o)return;aN(o,'bandpass',520,.6,.5,.09);aT(o,'sine',130,.45,.1,0,70);aN(o,'highpass',2500,.8,.12,.03)}
+function popSnd(){const o=aOut(.8,0);if(!o)return;aT(o,'sine',520,.2,.09,0,1150);aT(o,'sine',1040,.05,.06,0,2300);aN(o,'bandpass',3000,1,.05,.02)} // 아이템 줍는 '뽁'
+function hitSnd(){const o=aOut(.9,0);if(!o)return;aN(o,'bandpass',480,.7,.55,.1);aT(o,'sine',140,.5,.13,0,55);aN(o,'highpass',2500,.8,.15,.02)}
 function uiSnd(kind){ // 인벤토리 칸 소리
  const o=aOut(.8,0);if(!o)return;
  if(kind==='pick'){aN(o,'bandpass',2600,1.2,.25,.03);aT(o,'triangle',760,.12,.05)}
- else if(kind==='armor'){aT(o,'sine',1800,.12,.1);aT(o,'sine',2700,.07,.12);aN(o,'highpass',3500,1,.12,.03)}
+ else if(kind==='armor'){aM(o,1800,[1,1.5,2.4],.12,.14);aN(o,'highpass',3500,1,.12,.03)}
  else{aT(o,'triangle',430,.2,.05,0,300);aN(o,'bandpass',1800,1.2,.2,.04)}
 }
 function sfx(dur,freq){ // 예전 방식 호출용: 높이에 맞는 부드러운 '톡' (낮으면 둔탁한 '쿵')
  const o=aOut(.8,0);if(!o)return;const f=freq||500,d=Math.max(.07,dur||.1);
  if(f<=240){aT(o,'triangle',f*1.1,.4,d,0,f*.6);aN(o,'lowpass',500,.7,.3,.08,0,0,true)}
- else{aT(o,'sine',f,.22,d,0,f*1.08);aT(o,'sine',f*2.01,.07,d*.6);aN(o,'bandpass',f*3,2,.08,.02)}
+ else{aM(o,f,[1,2.01,3.2],.2,d);aN(o,'bandpass',f*3,2,.08,.02)}
 }
 function relSnd(x,y,z){ // 내 위치 기준 거리(작아짐)와 좌우 방향
  const dx=x+.5-P.x,dz=z+.5-P.z,dy=y+.5-(P.y+1),d=Math.hypot(dx,dy,dz);if(d>28)return null;
- const v=Math.pow(1-d/28,1.6),pan=d<1?0:(dx*Math.cos(cam.yaw)-dz*Math.sin(cam.yaw))/d;return {v,pan};
+ const v=Math.pow(1-d/28,1.6),pan=d<1?0:(dx*Math.cos(cam.yaw)-dz*Math.sin(cam.yaw))/d;aDist=d;aDistT=performance.now();return {v,pan,d};
 }
 function remoteBlkSnd(x,y,z,ob,nb){ // 근처에서 다른 사람이 블록을 만졌을 때
  const s=relSnd(x,y,z);if(!s||ob===nb)return;
@@ -3010,6 +3163,7 @@ function renderHotbar(){renderArm();
 function selectSlot(i){P.sel=(i+9)%9;renderHotbar();const n=$('bname');n.textContent=(DEF[hotbar[P.sel]]||{name:''}).name;n.style.opacity=1;clearTimeout(selectSlot.h);selectSlot.h=setTimeout(()=>{n.style.opacity=0},1400)}
 const PCATS=[['all','모든 블록'],['build','건축'],['nature','자연'],['color','색깔'],['ore','광물'],['light','빛'],['glass','유리·투명'],['stair','계단·반블록'],['fence','울타리·문'],['furn','가구·기능'],['item','아이템·도구']];
 const NATURE_NAMES=new Set(['잔디','흙','돌','조약돌','모래','통나무','나뭇잎','눈','기반암','자갈','자작나무 통나무','이끼 낀 조약돌','선인장','호박','수박','건초 더미','네더랙','붉은 모래','점토','균사체','포드졸','거친 흙','이끼 블록','영혼 모래','꽁꽁 얼음','푸른 얼음','심층암','조약 심층암','응회암','방해석','현무암','안산암','섬록암','화강암','엔드 스톤','스펀지','뼈 블록','흑요석','붉은 사암','사암','블랙스톤','프리즈머린','다크 프리즈머린']);
+['눈 덮인 잔디','잔디 길','농지','화산암','얼음 벽돌','눈 벽돌','빨간 버섯 블록','갈색 버섯 블록','버섯 줄기','벌집 블록','꿀 블록','분홍 산호 블록','보라 산호 블록','노란 산호 블록','빨간 산호 블록','파란 산호 블록','구름 블록'].forEach(n=>NATURE_NAMES.add(n));
 const CAT_CACHE=[],PALS={cat:'all',q:''};
 function catOf(i){
  if(CAT_CACHE[i])return CAT_CACHE[i];
@@ -3021,7 +3175,7 @@ function catOf(i){
  else if(/(반블록|계단)/.test(n))c='stair';
  else if(/(양털|콘크리트|카펫)/.test(n)||/(흰색|주황색|자홍색|하늘색|노란색|연두색|분홍색|회색|청록색|보라색|파란색|갈색|초록색|빨간색|검은색) 테라코타$/.test(n))c='color';
  else if(DINFO[i]||LADB[i]||/(울타리| 담|철창)$/.test(n))c='fence';
- else if(/(광석|철 블록|금 블록|다이아몬드 블록|구리|청금석|에메랄드|석탄 블록|네더라이트|자수정|레드스톤 블록)/.test(n))c='ore';
+ else if(/(광석|철 블록|금 블록|다이아몬드 블록|구리|청금석|에메랄드|석탄 블록|네더라이트|자수정|레드스톤 블록|루비 블록|사파이어 블록|토파즈 블록|오닉스 블록|황동 블록|은 블록)/.test(n))c='ore';
  else if(NATURE_NAMES.has(n))c='nature';
  return CAT_CACHE[i]=c;
 }
