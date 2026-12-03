@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D 타워 디펜스</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;overflow:hidden;background:#101522;color:#fff;font:14px system-ui,sans-serif}
+  #hud{position:fixed;z-index:2;top:10px;left:10px;display:flex;gap:8px;flex-wrap:wrap}
+  .pill,.panel{background:#111c;color:#fff;border:1px solid #ffffff30;border-radius:8px;padding:9px}
+  #side{position:fixed;z-index:2;top:60px;left:10px;width:205px}
+  button,select{background:#26354b;color:#fff;border:1px solid #ffffff35;border-radius:6px;padding:8px;cursor:pointer}
+  button:hover{background:#3c5575} button:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:6px;margin:6px 0}.row button{flex:1}
+  #menu{position:fixed;inset:0;z-index:5;background:#000b;display:none;place-items:center}
+  #menuBox{width:min(380px,92vw);padding:20px}
+  #notice{position:fixed;z-index:3;bottom:12px;left:50%;transform:translateX(-50%);background:#111d;padding:9px 15px;border-radius:8px}
+  #help{font-size:12px;line-height:1.5;color:#d5dfeb}
+</style>
+</head>
+<body>
+<div id="hud">
+  <span class="pill" id="stage"></span><span class="pill" id="wave"></span>
+  <span class="pill" id="coins"></span><span class="pill" id="crystals"></span>
+  <span class="pill" id="base"></span>
+</div>
+<div id="side" class="panel">
+  <div><b>타워 선택</b></div>
+  <div class="row"><button data-tower="Basic">기본</button><button data-tower="Rapid">연사</button></div>
+  <div class="row"><button data-tower="Sniper">저격</button><button data-tower="Cannon">대포</button></div>
+  <div class="row"><button data-tower="Defense">감속</button><button data-tower="Support">지원</button></div>
+  <div class="row"><button id="upgrade">타워 강화</button><button id="next">다음 스테이지</button></div>
+  <div class="row"><button id="roll">가챠 (50💎)</button></div>
+  <div id="help">땅을 클릭해 타워 설치 · 설치 한도 20개<br>Esc: 메뉴 열기 · 메뉴가 열린 상태에서 Esc는 닫히지 않음</div>
+</div>
+<div id="menu"><div id="menuBox" class="panel">
+  <h2>게임 메뉴</h2>
+  <label>난이도　
+    <select id="difficulty"><option value="Easy">Easy</option><option value="Normal" selected>Normal</option><option value="Hard">Hard</option></select>
+  </label>
+  <div class="row"><button id="newGame">새 게임</button><button id="resume">계속하기</button></div>
+  <div>난이도는 적의 체력·속도·수에 영향을 줍니다.</div>
+</div></div>
+<div id="notice">타워를 선택하고 땅을 클릭하세요.</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const specs = {
+  Basic:{cost:40,range:4.5,cool:.65,damage:1,speed:10,color:0x4aa3ff},
+  Rapid:{cost:55,range:4.2,cool:.22,damage:1,speed:13,color:0x7dff75},
+  Sniper:{cost:65,range:8,cool:1.5,damage:3,speed:18,color:0xffe66b},
+  Cannon:{cost:70,range:5.5,cool:1.1,damage:2,speed:8,color:0xff794d},
+  Defense:{cost:50,range:3.2,cool:0,damage:0,speed:0,color:0x54e4e4},
+  Support:{cost:60,range:3.5,cool:0,damage:0,speed:0,color:0xe780ff}
+};
+const names={Basic:'기본',Rapid:'연사',Sniper:'저격',Cannon:'대포',Defense:'감속',Support:'지원'};
+const stages=[
+  {name:'초원',ground:0x719c45,road:0xb9a77c,tree:0x286b32},
+  {name:'달',ground:0x596273,road:0x9aa2ad,tree:0x667080},
+  {name:'지옥',ground:0x542e32,road:0x9a5140,tree:0x752c25}
+];
+const saved=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+let crystals=saved('td_crystals',100), unlocked=saved('td_unlocked',['Basic','Defense','Support']);
+let scene,camera,renderer,raycaster,ground,clock, path=[], pathTiles=[], towers=[], enemies=[], bullets=[];
+let selected='Basic', selectedTower=null, stageIndex=0,wave=0,coins=150,baseHP=100;
+let active=false, spawning=false, spawnTimer=0, spawned=0, waveTotal=0, menuOpen=true, gameOver=false;
+let difficulty='Normal';
+const modifiers={Easy:{hp:.7,speed:.85,count:.8},Normal:{hp:1,speed:1,count:1},Hard:{hp:1.6,speed:1.2,count:1.35}};
+const mat=color=>new THREE.MeshStandardMaterial({color,roughness:.85});
+function init(){
+  scene=new THREE.Scene(); scene.background=new THREE.Color(0x93b9d6); scene.fog=new THREE.Fog(0x93b9d6,35,75);
+  camera=new THREE.PerspectiveCamera(38,innerWidth/innerHeight,.1,150);
+  camera.position.set(0,20,25); camera.lookAt(0,0,0);
+  renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setSize(innerWidth,innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true; document.body.appendChild(renderer.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x596044,2));
+  const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(-8,18,12); sun.castShadow=true; scene.add(sun);
+  raycaster=new THREE.Raycaster(); clock=new THREE.Clock();
+  makeGround(); changeStage(0); bind(); updateHUD(); animate();
+}
+function makeGround(){
+  ground=new THREE.Mesh(new THREE.PlaneGeometry(42,32),mat(stages[0].ground));
+  ground.rotation.x=-Math.PI/2; ground.position.y=-.08; ground.receiveShadow=true; ground.userData.ground=true; scene.add(ground);
+}
+function makePath(){
+  path=[new THREE.Vector3(-19,0,8),new THREE.Vector3(-12,0,8),new THREE.Vector3(-12,0,3),
+    new THREE.Vector3(-5,0,3),new THREE.Vector3(-5,0,-3),new THREE.Vector3(2,0,-3),
+    new THREE.Vector3(2,0,5),new THREE.Vector3(9,0,5),new THREE.Vector3(9,0,-1),
+    new THREE.Vector3(16,0,-1),new THREE.Vector3(16,0,-7)];
+  pathTiles.forEach(o=>scene.remove(o)); pathTiles=[];
+  for(let i=0;i<path.length-1;i++){
+    const a=path[i],b=path[i+1],dist=a.distanceTo(b),steps=Math.round(dist);
+    for(let j=0;j<=steps;j++){
+      const t=j/steps,p=a.clone().lerp(b,t);
+      const tile=new THREE.Mesh(new THREE.BoxGeometry(.96,.12,.96),mat(stages[stageIndex].road));
+      tile.position.set(Math.round(p.x),0,Math.round(p.z)); tile.receiveShadow=true; tile.userData.path=true; scene.add(tile); pathTiles.push(tile);
+    }
+  }
+}
+function clearTrees(){scene.children.filter(o=>o.userData.tree).forEach(o=>scene.remove(o))}
+function makeTrees(){
+  clearTrees();
+  for(let x=-19;x<=19;x+=4) for(let z=-13;z<=13;z+=4){
+    if(Math.random()<.38) continue;
+    const p=new THREE.Vector3(x,0,z);
+    if(path.some(q=>Math.abs(q.x-x)<2.2&&Math.abs(q.z-z)<2.2)) continue;
+    const group=new THREE.Group(); group.position.copy(p); group.userData.tree=true;
+    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,.9,5),mat(0x65462d)); trunk.position.y=.45; group.add(trunk);
+    const leaves=new THREE.Mesh(new THREE.ConeGeometry(.85,1.5,5),mat(stages[stageIndex].tree)); leaves.position.y=1.35; group.add(leaves);
+    group.traverse(o=>{if(o.isMesh)o.castShadow=true}); scene.add(group);
+  }
+}
+function changeStage(n){
+  stageIndex=n; const s=stages[n]; scene.background.setHex(n===0?0x93b9d6:n===1?0x252b42:0x341d29);
+  scene.fog.color.setHex(n===0?0x93b9d6:n===1?0x252b42:0x341d29);
+  ground.material.color.setHex(s.ground); makePath(); makeTrees();
+  if(scene.getObjectByName('base')) scene.remove(scene.getObjectByName('base'));
+  const base=new THREE.Mesh(new THREE.BoxGeometry(2,1.4,2),mat(n===2?0xdd4939:0x557de8));
+  base.position.set(17, .7,-7); base.name='base'; base.castShadow=true; scene.add(base);
+  updateHUD();
+}
+function bind(){
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menuOpen){menuOpen=true;$('menu').style.display='grid';active=false}});
+  document.querySelectorAll('[data-tower]').forEach(b=>b.onclick=()=>selectType(b.dataset.tower));
+  $('difficulty').onchange=e=>difficulty=e.target.value;
+  $('newGame').onclick=()=>newGame(); $('resume').onclick=()=>{menuOpen=false;$('menu').style.display='none';if(!gameOver)active=true};
+  $('upgrade').onclick=upgradeSelected; $('next').onclick=nextStage; $('roll').onclick=gacha;
+  renderer.domElement.addEventListener('pointerdown',placeOrSelect);
+}
+function selectType(type){
+  selected=type;
+  if(!unlocked.includes(type)){notify('먼저 가챠로 해금해야 합니다.');return}
+  selectedTower=null; notify(names[type]+' 타워를 선택했습니다.'); updateHUD();
+}
+function newGame(){
+  difficulty=$('difficulty').value; towers.forEach(t=>scene.remove(t.group)); enemies.forEach(e=>scene.remove(e.mesh)); bullets.forEach(b=>scene.remove(b.mesh));
+  towers=[];enemies=[];bullets=[];wave=0;stageIndex=0;coins=150;baseHP=100;gameOver=false;changeStage(0);
+  menuOpen=false;$('menu').style.display='none';active=true;startWave();updateHUD();
+}
+function startWave(){
+  if(gameOver)return;
+  wave++; spawned=0; spawning=true; spawnTimer=.4;
+  const m=modifiers[difficulty];
+  waveTotal=Math.max(5,Math.round((12+stageIndex*3+Math.floor(wave/2))*m.count));
+  updateHUD();notify(`웨이브 ${wave} 시작!`);
+}
+function nextStage(){
+  if(wave<10||enemies.length||spawning){notify('현재 스테이지의 10개 웨이브를 먼저 완료하세요.');return}
+  if(stageIndex>=2){notify('모든 스테이지를 완료했습니다!');return}
+  stageIndex++;wave=0;changeStage(stageIndex);startWave();
+}
+function placeOrSelect(ev){
+  const r=renderer.domElement.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2((ev.clientX-r.left)/r.width*2-1,-((ev.clientY-r.top)/r.height)*2+1),camera);
+  const hits=raycaster.intersectObjects(scene.children,true); if(!hits.length)return;
+  let obj=hits[0].object;
+  while(obj.parent&&!obj.userData.tower)obj=obj.parent;
+  if(obj.userData.tower){selectedTower=towers.find(t=>t.group===obj);notify(`${names[selectedTower.type]} · Lv.${selectedTower.level}`);return}
+  const hit=hits.find(h=>h.object===ground||h.object.userData.path||h.object.userData.ground);
+  if(!hit)return;
+  const x=Math.round(hit.point.x),z=Math.round(hit.point.z);
+  if(path.some(p=>Math.abs(p.x-x)<1.1&&Math.abs(p.z-z)<1.1)){notify('길 위에는 설치할 수 없습니다.');return}
+  if(towers.some(t=>Math.hypot(t.x-x,t.z-z)<1.2)){notify('너무 가까운 곳에 타워가 있습니다.');return}
+  if(towers.length>=20){notify('맵당 타워는 최대 20개입니다.');return}
+  if(!unlocked.includes(selected)){notify('해금되지 않은 타워입니다.');return}
+  const spec=specs[selected];if(coins<spec.cost){notify('코인이 부족합니다.');return}
+  coins-=spec.cost; addTower(selected,x,z);updateHUD();
+}
+function addTower(type,x,z){
+  const group=new THREE.Group();group.position.set(x,0,z);group.userData.tower=true;
+  const color=specs[type].color;
+  const base=new THREE.Mesh(new THREE.BoxGeometry(1,.45,1),mat(0x39475a));base.position.y=.23;group.add(base);
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.58,.8,.58),mat(color));body.position.y=.82;body.castShadow=true;group.add(body);
+  const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.12,.16,.8,6),mat(0x263241));barrel.rotation.x=Math.PI/2;barrel.position.set(0,1.02,-.45);group.add(barrel);
+  group.traverse(o=>{if(o.isMesh)o.userData.tower=true});scene.add(group);
+  towers.push({type,x,z,group,level:1,cooldown:0});
+}
+function upgradeSelected(){
+  if(!selectedTower){notify('강화할 타워를 먼저 클릭하세요.');return}
+  const cost=35+selectedTower.level*25;if(coins<cost){notify(`강화에는 ${cost}코인이 필요합니다.`);return}
+  coins-=cost;selectedTower.level++;updateHUD();notify(`강화 완료 · Lv.${selectedTower.level}`);
+}
+function gacha(){
+  if(crystals<50){notify('크리스탈이 부족합니다.');return}
+  crystals-=50;
+  const choices=['Rapid','Sniper','Cannon'],pick=choices[Math.floor(Math.random()*choices.length)];
+  if(unlocked.includes(pick)){crystals+=25;notify(`${names[pick]} 중복! 크리스탈 25개를 환급했습니다.`)}
+  else{unlocked.push(pick);notify(`${names[pick]} 타워를 해금했습니다!`)}
+  localStorage.setItem('td_crystals',JSON.stringify(crystals));localStorage.setItem('td_unlocked',JSON.stringify(unlocked));updateHUD();
+}
+function spawnEnemy(boss=false){
+  const m=modifiers[difficulty],baseHP=5+stageIndex*2+wave*.5;
+  const hp=Math.max(1,Math.round(baseHP*m.hp*(boss?12:1)));
+  const mesh=new THREE.Mesh(new THREE.DodecahedronGeometry(boss?.9:.48,0),mat(boss?0xa52d38:0x4558c9));
+  mesh.position.copy(path[0]);mesh.position.y=.55;mesh.castShadow=true;scene.add(mesh);
+  enemies.push({mesh,hp,maxHP:hp,speed:(boss?.68:1)*(.85+wave*.025)*m.speed,boss,index:0,progress:0});
+}
+function update(dt){
+  if(active&&!gameOver){
+    if(spawning){spawnTimer-=dt;if(spawnTimer<=0&&spawned<waveTotal){
+      const boss=(wave%5===0)&&(spawned===0||spawned===waveTotal-1);
+      spawnEnemy(boss);spawned++;spawnTimer=.65;
+    }if(spawned>=waveTotal)spawning=false}
+    enemies.forEach(e=>{
+      const a=path[e.index],b=path[e.index+1];if(!b)return;
+      let slow=1;
+      towers.filter(t=>t.type==='Defense').forEach(t=>{if(Math.hypot(e.mesh.position.x-t.x,e.mesh.position.z-t.z)<specs.Defense.range)slow=Math.min(slow,.45)});
+      const step=e.speed*slow*dt,remain=a.distanceTo(b);
+      e.progress+=step;
+      if(e.progress>=remain){e.index++;e.progress=0;if(e.index>=path.length-1){baseHP-=e.boss?5:1;scene.remove(e.mesh);e.dead=true;if(baseHP<=0){baseHP=0;gameOver=true;active=false;notify('기지가 파괴됐습니다. 메뉴에서 새 게임을 시작하세요.')}}}
+      else e.mesh.position.copy(a.clone().lerp(b,e.progress/remain)).setY(.55);
+    });
+    enemies=enemies.filter(e=>!e.dead);
+    towers.forEach(t=>{
+      if(!['Basic','Rapid','Sniper','Cannon'].includes(t.type))return;
+      t.cooldown-=dt;let range=specs[t.type].range,cd=specs[t.type].cool,damage=specs[t.type].damage;
+      towers.filter(s=>s.type==='Support'&&Math.hypot(s.x-t.x,s.z-t.z)<specs.Support.range).forEach(()=>{range+=1.5;cd*=.75});
+      range+=((t.level-1)*.35);cd*=Math.pow(.9,t.level-1);damage+=t.level-1;
+      const target=enemies.find(e=>t.cooldown<=0&&Math.hypot(e.mesh.position.x-t.x,e.mesh.position.z-t.z)<=range);
+      if(target){t.cooldown=cd;const mesh=new THREE.Mesh(new THREE.SphereGeometry(.13,6,6),mat(specs[t.type].color));mesh.position.set(t.x,.95,t.z);scene.add(mesh);bullets.push({mesh,target,speed:specs[t.type].speed,damage})}
+    });
+    bullets.forEach(b=>{
+      if(!enemies.includes(b.target)){scene.remove(b.mesh);b.dead=true;return}
+      const dest=b.target.mesh.position.clone();dest.y=.55;const d=dest.sub(b.mesh.position),step=b.speed*dt;
+      if(d.length()<=step+.18){b.target.hp-=b.damage;scene.remove(b.mesh);b.dead=true;
+        if(b.target.hp<=0){coins+=b.target.boss?100:10;if(b.target.boss)crystals+=5;scene.remove(b.target.mesh);b.target.dead=true}
+      }else b.mesh.position.add(d.normalize().multiplyScalar(step));
+    });
+    bullets=bullets.filter(b=>!b.dead);enemies=enemies.filter(e=>!e.dead);
+    if(!spawning&&spawned>=waveTotal&&enemies.length===0&&!gameOver){
+      coins+=25+wave*3;crystals+=2;localStorage.setItem('td_crystals',JSON.stringify(crystals));
+      if(wave<10){active=false;setTimeout(()=>{if(!menuOpen&&!gameOver){active=true;startWave()}},1200)}
+      else{active=false;notify('스테이지 완료! “다음 스테이지”를 누르세요.')}
+    }
+  }
+  updateHUD();
+}
+function updateHUD(){
+  $('stage').textContent=`스테이지 ${stageIndex+1}: ${stages[stageIndex].name}`;
+  $('wave').textContent=`웨이브 ${wave}/10`;
+  $('coins').textContent=`코인 ${coins}`;
+  $('crystals').textContent=`크리스탈 ${crystals}`;
+  $('base').textContent=`기지 HP ${baseHP}`;
+  $('upgrade').textContent=selectedTower?`강화 (${35+selectedTower.level*25}코인) Lv.${selectedTower.level}`:'타워 강화';
+  document.querySelectorAll('[data-tower]').forEach(b=>{
+    const type=b.dataset.tower;b.textContent=names[type]+(unlocked.includes(type)?` · ${specs[type].cost}`:' · 잠김');
+  });
+}
+function notify(s){$('notice').textContent=s}
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);update(dt);renderer.render(scene,camera)}
+init();
+})();
+</script>
+</body>
+</html>
