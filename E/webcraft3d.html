@@ -1358,14 +1358,22 @@ function wSide(x,y,z){
  if(d===B_WATER)return !wlev.has(wkey(x,y-1,z));
  return true;
 }
-function flowSet(x,y,z,b,lv){setLoaded(x,y,z,b);if(b===B_WATER)wlev.set(wkey(x,y,z),lv)}
+// 물 표면 높이: 원천 .875, 흐르는 물은 수위(1~7)에 따라 낮아짐. 위에도 물이 있으면 꽉 참
+function wHeight(x,y,z){if(getBlock(x,y,z)!==B_WATER)return 0;if(y+1<WH&&getBlock(x,y+1,z)===B_WATER)return 1;const l=wLevel(x,y,z);return l>=8?.875:l*.11}
+function wCorner(x,y,z){ // 꼭짓점 (x,z) 를 함께 쓰는 네 칸의 평균 -> 물살이 계단 없이 비스듬히 이어짐
+ let s=0,n=0;for(let a=-1;a<=0;a++)for(let b=-1;b<=0;b++){const h=wHeight(x+a,y,z+b);if(h>=1)return 1;if(h>0){const w=h>=.875?4:1;s+=h*w;n+=w}}
+ return n?s/n:.875;
+}
+const inWaterAt=(x,y,z)=>y-Math.floor(y)<wHeight(Math.floor(x),Math.floor(y),Math.floor(z));
+function wRemesh(x,z){for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)markDirty((x+a)>>4,(z+b)>>4)}
+function flowSet(x,y,z,b,lv){setLoaded(x,y,z,b);if(b===B_WATER)wlev.set(wkey(x,y,z),lv);wRemesh(x,z)}
 function waterCell(x,y,z){
  const k=wkey(x,y,z);
  if(getBlock(x,y,z)===B_WATER&&wlev.has(k)){
   let best=wLevel(x,y+1,z)>0?7:0;
   for(const [dx,dz] of WDIR){const l=wLevel(x+dx,y,z+dz);if(l>1&&l-1>best&&wSide(x+dx,y,z+dz))best=l-1}
   if(best<=0){flowSet(x,y,z,0,0);return}
-  if(best!==wlev.get(k)){wlev.set(k,best);wEnqAround(x,y,z)}
+  if(best!==wlev.get(k)){wlev.set(k,best);wRemesh(x,z);wEnqAround(x,y,z)}
  }
  const L=wLevel(x,y,z);if(!L)return;
  if(y>1&&wFree(getBlock(x,y-1,z))){washSet(x,y-1,z,7);return}
@@ -1665,7 +1673,7 @@ function meshChunk(c){
   for(let f=0;f<6;f++){
    const F=FACES[f],nx=F.n[0],ny=F.n[1],nz=F.n[2];
    const nb=pad[pi+ny*PS+nz*PW+nx];
-   if(!(nb===0||PART[nb]||(TRANS[nb]&&nb!==b)))continue;
+   if(!(nb===0||PART[nb]||(TRANS[nb]&&nb!==b)||(b===B_WATER&&F.k==='top'&&nb!==b)))continue;
    if(B.nf>=B.cap)continue;
    const tl=tileUV(df.ft&&df.ft[f]!==undefined?df.ft[f]:(F.k==='top'?df.top:F.k==='bot'?df.bot:df.side));
    const em=EMIT[b]?1:0;
@@ -1675,7 +1683,7 @@ function meshChunk(c){
    for(let k=0;k<4;k++){
     const a=k===1||k===2?1:0,bb=k>=2?1:0;
     let px_=x+F.o[0]+a*F.u[0]+bb*F.v[0],py_=y+F.o[1]+a*F.u[1]+bb*F.v[1],pz_=z+F.o[2]+a*F.u[2]+bb*F.v[2];
-    if(lowW&&py_===y+1)py_-=.12;
+    if(lowW&&py_===y+1)py_=y+wCorner(c.cx*CH+px_,y,c.cz*CH+pz_);
     // AO
     const su=(2*a-1),sv=(2*bb-1);
     const s1=pad[pi+ny*PS+nz*PW+nx+0+F.u[0]*su+F.u[1]*su*PS+F.u[2]*su*PW];
@@ -1894,7 +1902,7 @@ function stepPlayer(dt,mv){ // mv: {f,s,jump,down,sprint}
  const sp=Math.sin(cam.yaw),cp=Math.cos(cam.yaw);
  let wx=(-sp)*mv.f+cp*mv.s,wz=(-cp)*mv.f+(-sp)*mv.s;const l=Math.hypot(wx,wz);if(l>1){wx/=l;wz/=l}
  const feet=getBlock(Math.floor(P.x),Math.floor(P.y+.2),Math.floor(P.z)),head=getBlock(Math.floor(P.x),Math.floor(P.y+1.4),Math.floor(P.z));
- P.inWater=feet===B_WATER||head===B_WATER;const onLad=!P.fly&&(LAD[feet]||LAD[head]);
+ P.inWater=inWaterAt(P.x,P.y+.2,P.z)||inWaterAt(P.x,P.y+1.4,P.z);const onLad=!P.fly&&(LAD[feet]||LAD[head]);
  const sneak=!P.fly&&mv.down&&!onLad&&!P.inWater;P.sneak=sneak;let spd=P.fly?(mv.sprint?18:9):(sneak?1.35:(mv.sprint?5.8:4.3));if(P.inWater&&!P.fly)spd*=.6;spd*=SPDM*armSpd();
  const tx=wx*spd,tz=wz*spd,ac=Math.min(1,dt*(P.ground||P.fly?14:3.5));
  P.vx+=(tx-P.vx)*ac;P.vz+=(tz-P.vz)*ac;
@@ -2579,7 +2587,7 @@ function mkPeer(id,att,init,relay){
  relay=!!relay; // 처음엔 직접 연결(STUN 만)만 시도하고, 실패해서 요청받았을 때만 중계(TURN) 포함
  const pc=new RTCPeerConnection(relay?rtcCfg():RTC_STUN);
  const p={id,att,pc,init,relay:!!relay,open:false,t0:mono(),rx:mono(),name:'PLAYER',dS:null,dE:null,mt:0,
-  x:0,y:0,z:0,yaw:0,pitch:0,rx_:0,rx:mono(),has:false,walk:0,held:1,ping:0,q:[],spd:0};
+  x:0,y:0,z:0,yaw:0,pitch:0,rx_:0,rx:mono(),has:false,walk:0,held:0,ping:0,q:[],spd:0};
  p.rx=mono();p.rx_=0;p.ct={};
  pc.onicecandidate=e=>{const c=e.candidate&&e.candidate.candidate,m=c&&/ typ (\w+)/.exec(c);if(m)p.ct[m[1]]=(p.ct[m[1]]||0)+1};
  p.dS=pc.createDataChannel('s',{negotiated:true,id:0,ordered:false,maxRetransmits:0});
@@ -2695,7 +2703,7 @@ function peerMsg(p,s){
  switch(m.k){
   case 'st':
    if(fin(m.x)&&fin(m.y)&&fin(m.z)&&fin(m.r)&&fin(m.p)){
-    p.tx=clamp(m.x,0,WORLD);p.ty=clamp(m.y,-10,WH+50);p.tz=clamp(m.z,0,WORLD);p.tyaw=m.r;p.tpitch=clamp(m.p,-1.6,1.6);p.held=(m.b|0)>0&&(m.b|0)<=NB?m.b|0:1;p.sneak=!!m.sn;p.pose=(m.po===1||m.po===2)?m.po:0;p.bf=(m.bf|0)&3;{const em=(m.em|0)>=1&&(m.em|0)<=EMO_N?m.em|0:0;if(em!==p.em){p.em=em;p.emT=tNow()}}
+    p.tx=clamp(m.x,0,WORLD);p.ty=clamp(m.y,-10,WH+50);p.tz=clamp(m.z,0,WORLD);p.tyaw=m.r;p.tpitch=clamp(m.p,-1.6,1.6);p.held=(m.b|0)>0&&(m.b|0)<=NB?m.b|0:0;p.sneak=!!m.sn;p.ar=[0,1,2,3].map(i=>{const b=Array.isArray(m.ar)?m.ar[i]|0:0;return b>0&&b<=NB&&DEF[b].armor===i?b:0});p.pose=(m.po===1||m.po===2)?m.po:0;p.bf=(m.bf|0)&3;{const em=(m.em|0)>=1&&(m.em|0)<=EMO_N?m.em|0:0;if(em!==p.em){p.em=em;p.emT=tNow()}}
     if(!p.has){p.rx_=p.tx;p.ry=p.ty;p.rz=p.tz;p.yaw=p.tyaw;p.pitch=p.tpitch;p.has=true}
    }break;
   case 'hi':p.name=cleanName(m.n)||'PLAYER';seenNames.add(String(p.name).toLowerCase());p.mt=fin(m.mt)?m.mt:0;
@@ -3156,8 +3164,35 @@ function iconCanvas(b,size){
  if(!b)return c;const df=DEF[b],t=df.icon!==undefined?df.icon:(b===1?df.top:df.side),sx=(t%16)*16,sy=((t/16)|0)*16;
  g.fillStyle='#4a6a8a';if(TRANS[b]){g.fillStyle='#8aa';}
  g.drawImage(atlas,sx,sy,16,16,0,0,c.width,c.height);
- if(df.glint){const n=c.width,gr=g.createLinearGradient(0,0,n,n);gr.addColorStop(0,'rgba(190,110,255,.55)');gr.addColorStop(.5,'rgba(120,60,220,.12)');gr.addColorStop(1,'rgba(220,150,255,.6)');g.globalCompositeOperation='source-atop';g.fillStyle=gr;g.fillRect(0,0,n,n);g.globalCompositeOperation='source-over'}
+ if(df.glint){const n=c.width,gr=g.createLinearGradient(0,0,n,n);gr.addColorStop(0,'rgba(190,110,255,.55)');gr.addColorStop(.5,'rgba(120,60,220,.12)');gr.addColorStop(1,'rgba(220,150,255,.6)');g.globalCompositeOperation='source-atop';g.fillStyle=gr;g.fillRect(0,0,n,n);g.globalCompositeOperation='source-over';c.className='glint'}
  return c;
+}
+{const st=document.createElement('style');st.textContent='canvas.glint{animation:glint 1.4s ease-in-out infinite}@keyframes glint{0%,100%{filter:drop-shadow(0 0 1px #a45cff) brightness(1)}50%{filter:drop-shadow(0 0 5px #d58cff) brightness(1.45) saturate(1.3)}}';document.head.appendChild(st)}
+/* ---- 1인칭: 화면 오른쪽 아래에 내 팔(입은 흉갑 소매)과 손에 든 아이템 ---- */
+const FPV={c:null,key:'',item:null};
+function drawFirstArm(){
+ let c=FPV.c;
+ if(!c){c=FPV.c=document.createElement('canvas');c.id='fpArm';c.width=c.height=320;c.style.cssText='position:absolute;right:0;bottom:0;width:min(46vh,48vw);height:min(46vh,48vw);pointer-events:none;image-rendering:pixelated';$('hud').prepend(c)}
+ const show=!view3&&!ui&&!P.dead&&!P.sit&&!!SKIN.c;c.style.display=show?'block':'none';if(!show)return;
+ const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,320,320);
+ const t=tNow(),amp=Math.min(1,Math.hypot(P.vx,P.vz)/4),bobX=Math.sin(P.walk*2.2)*8*amp,bobY=Math.abs(Math.cos(P.walk*2.2))*9*amp+Math.sin(t*1.6)*2;
+ const S=15,aw=SKIN.slim?3:4,chest=ARM[1];
+ const shine=(x,y,w,h)=>{g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.fillStyle='rgba(200,120,255,.6)';const off=(t*90)%60;for(let i=-8;i<14;i++){g.beginPath();const q=x+i*60+off;g.moveTo(q,y);g.lineTo(q+18,y);g.lineTo(q+18-h,y+h);g.lineTo(q-h,y+h);g.fill()}g.restore()};
+ // 한 마디 그리기: 관절에서 위(-y)로 6픽셀. 스킨의 row0 줄부터
+ const seg=(row0)=>{const w=aw*S,h=6*S;g.save();g.scale(1,-1);
+  g.drawImage(SKIN.c,44,20+row0,aw,6,-w/2,0,w,h);g.drawImage(SKIN.c,44,36+row0,aw,6,-w/2,0,w,h);
+  const n=chest?Math.min(6,8-row0):0;
+  if(n>0){const q=mapBlockColor(chest);g.fillStyle='rgb('+q.map(v=>v|0).join(',')+')';g.fillRect(-w/2-3,0,w+6,n*S);g.fillStyle='rgba(0,0,0,.3)';g.fillRect(w/2-8,0,11,n*S);if(n<6)g.fillRect(-w/2-3,n*S-7,w+6,7);if(DEF[chest].glint)shine(-w/2-3,0,w+6,n*S)}
+  g.restore()};
+ g.save();g.translate(300+bobX,350+bobY);g.rotate(-.55);
+ seg(0);g.translate(0,-6*S+4);g.rotate(-.32+Math.sin(t*1.6)*.015); // 팔꿈치
+ seg(6);
+ const b=hotbar[P.sel];
+ if(b){if(FPV.key!==b){FPV.key=b;FPV.item=iconCanvas(b,96)}
+  g.translate(-6,-6*S-28);g.rotate(.5);g.drawImage(FPV.item,-58,-70,116,116);
+  if(DEF[b].glint){const o=FPV.o||(FPV.o=document.createElement('canvas'));o.width=o.height=96;const q=o.getContext('2d');q.drawImage(FPV.item,0,0);q.globalCompositeOperation='source-atop';q.fillStyle='rgba(215,140,255,.65)';const off=(t*55)%48;for(let i=-3;i<5;i++){q.beginPath();const x=i*48+off;q.moveTo(x,0);q.lineTo(x+16,0);q.lineTo(x-80,96);q.lineTo(x-96,96);q.fill()}g.drawImage(o,-58,-70,116,116)}
+ }
+ g.restore();
 }
 function renderHotbar(){renderArm();
  const h=$('hot');h.textContent='';
@@ -4158,14 +4193,16 @@ const SKFACE=[ // 앞, 뒤, 오른쪽(-x), 왼쪽(+x), 위, 아래
  [[-1,-1,1,0,0],[1,-1,1,1,0],[1,-1,-1,1,1],[-1,-1,-1,0,1]]];
 const SKT={c:1,s:0}; // 몸 전체 기울이기 (누운 자세: X축으로 -90°)
 const SKU={c:1,s:0}; // 상체 숙이기 (엉덩이 기준 X축 · 절하기)
-function skinBox(B,ox,oy,oz,yaw,cx,cy,cz,hx,hy,hz,pvy,swing,u0,v0,pw,ph,pd,rl,up){
+function skinBox(B,ox,oy,oz,yaw,cx,cy,cz,hx,hy,hz,pvy,swing,u0,v0,pw,ph,pd,rl,up,seg,bend,bpy){
+ const bc=bend?Math.cos(bend):1,bs_=bend?Math.sin(bend):0,so=seg?seg[0]:0,sh=seg?seg[1]:ph;
  const cs=Math.cos(swing),sn=Math.sin(swing),cyw=Math.cos(yaw),syw=Math.sin(yaw),rc_=rl?Math.cos(rl):1,rs_=rl?Math.sin(rl):0,uc=up?SKU.c:1,us=up?SKU.s:0;
- const reg=[[u0+pd,v0+pd,pw,ph],[u0+2*pd+pw,v0+pd,pw,ph],[u0,v0+pd,pd,ph],[u0+pd+pw,v0+pd,pd,ph],[u0+pd,v0,pw,pd],[u0+pd+pw,v0,pw,pd]];
+ const reg=[[u0+pd,v0+pd+so,pw,sh],[u0+2*pd+pw,v0+pd+so,pw,sh],[u0,v0+pd+so,pd,sh],[u0+pd+pw,v0+pd+so,pd,sh],[u0+pd,v0,pw,pd],[u0+pd+pw,v0,pw,pd]];
  for(let f=0;f<6;f++){
   if(B.nf>=B.cap)return;
   const r=reg[f],vi=B.nf*4;
   for(let k=0;k<4;k++){
-   const q=SKFACE[f][k];let x=cx+q[0]*hx,y=cy+q[1]*hy;const z=cz+q[2]*hz;
+   const q=SKFACE[f][k];let x=cx+q[0]*hx,y=cy+q[1]*hy,z=cz+q[2]*hz;
+   if(bend){const dy=y-bpy;y=bpy+dy*bc-z*bs_;z=dy*bs_+z*bc} // 관절(무릎·팔꿈치) 굽히기
    if(rl){const dx=x-cx,dy=y-pvy;x=cx+dx*rc_-dy*rs_;y=pvy+dx*rs_+dy*rc_} // 팔을 옆으로 들기 (Z축 회전)
    let ry0=(y-pvy)*cs-z*sn+pvy,rz0=(y-pvy)*sn+z*cs;
    if(us){const a=ry0-12,b=rz0;ry0=a*uc-b*us+12;rz0=a*us+b*uc}
@@ -4176,6 +4213,89 @@ function skinBox(B,ox,oy,oz,yaw,cx,cy,cz,hx,hy,hz,pvy,swing,u0,v0,pw,ph,pd,rl,up
   }
   const I=B.i,io=B.nf*6;I[io]=vi;I[io+1]=vi+1;I[io+2]=vi+2;I[io+3]=vi;I[io+4]=vi+2;I[io+5]=vi+3;B.nf++;
  }
+}
+/* ---- 입은 갑옷을 3D 몸에 그리기: 입은 조합마다 스킨 배치(64x64)의 갑옷 텍스처를 만들어 몸 위에 한 겹 더 씌운다 ---- */
+const armTexMemo=new Map();
+function armorTex(ar,aw,frame){
+ const ench=ar.some(b=>b&&DEF[b].glint),fr=ench?frame:0,key=ar.join(',')+'/'+aw+'/'+fr;let t=armTexMemo.get(key);if(t)return t;
+ const c=document.createElement('canvas');c.width=c.height=64;const out=c.getContext('2d');
+ const pc=document.createElement('canvas');pc.width=pc.height=64;const g=pc.getContext('2d');
+ const fill=(b,x,y,w,h,k)=>{const q=mapBlockColor(b);g.fillStyle='rgb('+[0,1,2].map(i=>Math.min(255,q[i]*k|0)).join(',')+')';g.fillRect(x,y,w,h)};
+ // 팔다리/몸통 상자의 옆면 y0~y1 줄 칠하기 (맨 아래 줄은 어둡게 테두리)
+ const band=(b,u,v,pw,pd,y0,y1)=>{const W=2*pw+2*pd;fill(b,u,v+pd+y0,W,y1-y0,1);fill(b,u,v+pd+y1-1,W,1,.65);fill(b,u,v+pd+y0,W,1,1.2)};
+ const top=(b,u,v,pw,pd)=>fill(b,u+pd,v,pw,pd,1.15),bottom=(b,u,v,pw,pd)=>fill(b,u+pd+pw,v,pw,pd,.7);
+ const LEG=[[0,16],[16,48]];
+ const piece=(b,paint)=>{if(!b)return;g.clearRect(0,0,64,64);paint(b);
+  if(DEF[b].glint){g.globalCompositeOperation='source-atop'; // 인챈트: 보랏빛 줄무늬가 흘러감
+   for(let y=0;y<64;y++)for(let x=0;x<64;x++){const q=(x+y+fr)%12;if(q<4){g.fillStyle=q===1||q===2?'rgba(215,140,255,.85)':'rgba(150,70,235,.55)';g.fillRect(x,y,1,1)}}
+   g.globalCompositeOperation='source-over'}
+  out.drawImage(pc,0,0)};
+ const [helm,chest,legs,boots]=ar;
+ piece(helm,b=>{top(b,0,0,8,8);band(b,0,0,8,8,0,3);fill(b,0,11,8,3,1);fill(b,16,11,8,3,1);fill(b,24,11,8,5,1);fill(b,8,11,1,3,.8);fill(b,15,11,1,3,.8)}); // 앞은 얼굴이 보이게
+ piece(chest,b=>{band(b,16,16,8,4,0,12);top(b,16,16,8,4);for(const [u,v] of [[40,16],[32,48]]){band(b,u,v,aw,4,0,8);top(b,u,v,aw,4)}});
+ piece(legs,b=>{for(const [u,v] of LEG){band(b,u,v,4,4,0,9);top(b,u,v,4,4)}});
+ piece(boots,b=>{for(const [u,v] of LEG){band(b,u,v,4,4,8,12);bottom(b,u,v,4,4)}});
+ t=mkSkinTex(c);armTexMemo.set(key,t);
+ if(armTexMemo.size>240){const k=armTexMemo.keys().next().value;gl.deleteTexture(armTexMemo.get(k));armTexMemo.delete(k)}
+ return t;
+}
+/* ---- 손에 든 아이템: 블록은 작은 정육면체, 아이템·도구는 도트마다 두께를 준 입체로 오른손에 붙여 그린다 ---- */
+const HELDB={v:new Float32Array(1600*4*SF),i:new Uint32Array(1600*6),nf:0,cap:1600};
+let heldMesh=null;
+const heldPix=new Map(); // 타일 번호 → 불투명 도트 목록
+function tilePix(t){
+ let a=heldPix.get(t);if(a)return a;
+ const d=atlas.getContext('2d').getImageData((t%16)*16,((t/16)|0)*16,16,16).data;
+ a=new Uint8Array(256);for(let i=0;i<256;i++)a[i]=d[i*4+3]>20?1:0;
+ heldPix.set(t,a);return a;
+}
+function heldDraw(b,hx,sg,bend,rl,yaw,ox,oy,oz){ // hx: 오른팔 중심 x, sg/bend/rl: 그 팔의 흔들기·팔꿈치·옆으로 들기
+ const d=DEF[b];if(!d)return;
+ const bc=Math.cos(bend),bs_=Math.sin(bend),cs=Math.cos(sg),sn=Math.sin(sg),cr=Math.cos(rl),sr=Math.sin(rl),cw=Math.cos(yaw),sw_=Math.sin(yaw);
+ const tr=(x,y,z)=>{ // 팔 상자(skinBox)와 같은 순서로 변환
+  const dy=y-18;y=18+dy*bc-z*bs_;z=dy*bs_+z*bc;
+  if(rl){const dx=x-hx,q=y-24;x=hx+dx*cr-q*sr;y=24+dx*sr+q*cr}
+  let ry=(y-24)*cs-z*sn+24,rz=(y-24)*sn+z*cs;
+  const a=ry-12,c=rz;ry=a*SKU.c-c*SKU.s+12;rz=a*SKU.s+c*SKU.c;
+  const y2=ry*SKT.c-rz*SKT.s,z2=ry*SKT.s+rz*SKT.c;
+  return [(x*cw+z2*sw_)*KPX+ox,y2*KPX+oy,(-x*sw_+z2*cw)*KPX+oz]};
+ const B=HELDB;B.nf=0;
+ const gl_=d.glint?.5+.5*Math.sin(tNow()*4):-1;
+ const quad=(P4,UV,sh)=>{
+  if(B.nf>=B.cap)return;const vi=B.nf*4;
+  for(let k=0;k<4;k++){const o=(vi+k)*SF,A=B.v,c=P4[k];A[o]=c[0];A[o+1]=c[1];A[o+2]=c[2];A[o+3]=UV[k][0];A[o+4]=UV[k][1];
+   A[o+5]=sh*(gl_<0?1:1+.25*gl_);A[o+6]=sh*(gl_<0?1:1-.3*gl_);A[o+7]=sh*(gl_<0?1:1+.5*gl_);A[o+8]=SKGLOW}
+  const io=B.nf*6;B.i[io]=vi;B.i[io+1]=vi+1;B.i[io+2]=vi+2;B.i[io+3]=vi;B.i[io+4]=vi+2;B.i[io+5]=vi+3;B.nf++;
+ };
+ if(!d.item&&d.icon===undefined&&d.solid!==false){ // 블록
+  const h=2.6,cx=hx,cy=11.5,cz=2.8;
+  for(let f=0;f<6;f++){
+   const t=f===4?d.top:f===5?(d.bot!==undefined?d.bot:d.side):d.side;if(typeof t!=='number')continue;
+   const [u0,v0,u1,v1]=tileUV(t);
+   quad(SKFACE[f].map(q=>tr(cx+q[0]*h,cy+q[1]*h,cz+q[2]*h)),SKFACE[f].map(q=>[q[3]?u1:u0,q[4]?v1:v0]),SKSH[f]);
+  }
+ }else{ // 납작한 아이템: 그림의 왼쪽 아래(손잡이)를 손에 쥐고 앞·위를 향하게
+  const t=d.icon!==undefined?d.icon:d.side;if(typeof t!=='number')return;
+  const px=tilePix(t),[u0,v0,u1,v1]=tileUV(t),S=.8,TH=.55,A=.7; // A: 정면에서도 보이도록 바깥쪽으로 비튼 각
+  const sa=Math.sin(A),ca=Math.cos(A);
+  const pt=(f,u,n)=>tr(hx-f*sa+n*ca,12.5+u,1+f*ca+n*sa); // f: 앞, u: 위, n: 두께 방향
+  const on=(i,j)=>i>=0&&j>=0&&i<16&&j<16&&px[j*16+i];
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){
+   if(!on(i,j))continue;
+   const uu=u0+(u1-u0)*(i+.5)/16,vv=v0+(v1-v0)*(j+.5)/16,uv=[[uu,vv],[uu,vv],[uu,vv],[uu,vv]];
+   const f0=(i-3.5)*S,f1=f0+S,y1=(12.5-j)*S,y0=y1-S,n=TH;
+   quad([pt(f0,y0,n),pt(f1,y0,n),pt(f1,y1,n),pt(f0,y1,n)],uv,1);
+   quad([pt(f0,y0,-n),pt(f1,y0,-n),pt(f1,y1,-n),pt(f0,y1,-n)],uv,.86);
+   if(!on(i-1,j))quad([pt(f0,y0,-n),pt(f0,y0,n),pt(f0,y1,n),pt(f0,y1,-n)],uv,.72);
+   if(!on(i+1,j))quad([pt(f1,y0,-n),pt(f1,y0,n),pt(f1,y1,n),pt(f1,y1,-n)],uv,.72);
+   if(!on(i,j-1))quad([pt(f0,y1,-n),pt(f1,y1,-n),pt(f1,y1,n),pt(f0,y1,n)],uv,.95);
+   if(!on(i,j+1))quad([pt(f0,y0,-n),pt(f1,y0,-n),pt(f1,y0,n),pt(f0,y0,n)],uv,.6);
+  }
+ }
+ if(!B.nf)return;
+ heldMesh=updDyn(heldMesh,B.v,B.nf*4,B.i,B.nf*6);
+ gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform3f(U.off,0,0,0);
+ gl.bindVertexArray(heldMesh.vao);gl.drawElements(gl.TRIANGLES,heldMesh.n,gl.UNSIGNED_INT,0);
 }
 function skinPlayer(p,sw,ox,oy,oz){
  const B=SKB;B.nf=0;
@@ -4199,27 +4319,66 @@ function skinPlayer(p,sw,ox,oy,oz){
    case 8:a4=-1.57;a3=.1;break; // 가리키기
    case 9:r3=-1.45;r4=1.45;oy+=Math.sin(et*3)*.03;break; // 팔 벌리기
   }
-  if(lean){SKU.c=Math.cos(lean);SKU.s=Math.sin(lean)}
  }
+ // 관절 각도: k1,k2 = 무릎 (+ 는 뒤로 접힘), e3,e4 = 팔꿈치 (- 는 앞으로 접힘)
+ let k1=0,k2=0,e3=0,e4=0;
+ if(pose===1)k1=k2=1.45;
+ else if(!pose&&!em){
+  const amp=Math.min(1,(p.spd||0)/4),ph_=(p.walk||0)*2.2,idle=Math.sin(tNow()*1.6)*.03;
+  k1=Math.max(0,-Math.cos(ph_))*1.25*amp+.04*amp;k2=Math.max(0,Math.cos(ph_))*1.25*amp+.04*amp; // 앞으로 내딛는 다리의 무릎이 접힘
+  e3=-(.12+idle+amp*(.25+Math.max(0,-a3)*.8));e4=-(.12-idle+amp*(.25+Math.max(0,-a4)*.8));
+  if(p.sneak){a1-=.35;a2-=.35;k1+=.7;k2+=.7;lean=.35}
+ }else if(em){
+  const q6=Math.sin(et*6.5);
+  switch(em){
+   case 1:e3=-.15;e4=-.55-Math.sin(et*10)*.35;break;
+   case 2:k1=Math.max(0,q6)*1.1+.15;k2=Math.max(0,-q6)*1.1+.15;e3=e4=-.9;break;
+   case 3:a3=a4=-.8;e3=e4=-.8+Math.sin(et*15)*.12;break;
+   case 4:k1=k2=(1-Math.abs(Math.sin(et*7)))*.7;a1=-k1/2;a2=-k2/2;e3=e4=-.15;break;
+   case 5:e3=e4=-.1;k1=k2=.08;break;
+   case 6:k1=k2=.12;e3=e4=-.5;break;
+   case 9:e3=e4=-.12;break;
+  }
+ }
+ if(lean){SKU.c=Math.cos(lean);SKU.s=Math.sin(lean)}
  const bx=(cx,cy,cz,hx,hy,hz,pvy,sg,u,v,pw,ph,pd,inf,rl,up)=>skinBox(B,ox,oy,oz,yw,cx,cy,cz,hx+inf,hy+inf,hz+inf,pvy,sg,u,v,pw,ph,pd,rl,up);
- bx(-2,6,0,2,6,2,12,a1,0,16,4,12,4,0);
- bx(2,6,0,2,6,2,12,a2,16,48,4,12,4,0);
+ // 위·아래 두 마디로 된 팔다리. jy = 관절 높이
+ const limb=(cx,jy,hx,sg,bend,u,v,pw,inf,rl,up)=>{
+  const pvy=jy+6,h=inf/2;
+  skinBox(B,ox,oy,oz,yw,cx,jy+3+h,0,hx+inf,3+h,2+inf,pvy,sg,u,v,pw,12,4,rl,up,[0,6]);
+  skinBox(B,ox,oy,oz,yw,cx,jy-3-h,0,hx+inf-.01,3+h,2+inf-.01,pvy,sg,u,v,pw,12,4,rl,up,[6,6],bend,jy);
+ };
+ limb(-2,6,2,a1,k1,0,16,4,0);
+ limb(2,6,2,a2,k2,16,48,4,0);
  bx(0,18,0,4,6,2,24,0,16,16,8,12,4,0,0,1);
- bx(-ax,18,0,ah,6,2,24,a3,40,16,aw,12,4,0,r3,1);
- bx(ax,18,0,ah,6,2,24,a4,32,48,aw,12,4,0,r4,1);
+ limb(-ax,18,ah,a3,e3,40,16,aw,0,r3,1);
+ limb(ax,18,ah,a4,e4,32,48,aw,0,r4,1);
  bx(0,28,0,4,4,4,24,pit,0,0,8,8,8,0,0,1);
  // 겉옷(오버레이) 층
- bx(-2,6,0,2,6,2,12,a1,0,32,4,12,4,.25);
- bx(2,6,0,2,6,2,12,a2,0,48,4,12,4,.25);
+ limb(-2,6,2,a1,k1,0,32,4,.25);
+ limb(2,6,2,a2,k2,0,48,4,.25);
  bx(0,18,0,4,6,2,24,0,16,32,8,12,4,.25,0,1);
- bx(-ax,18,0,ah,6,2,24,a3,40,32,aw,12,4,.25,r3,1);
- bx(ax,18,0,ah,6,2,24,a4,48,48,aw,12,4,.25,r4,1);
+ limb(-ax,18,ah,a3,e3,40,32,aw,.25,r3,1);
+ limb(ax,18,ah,a4,e4,48,48,aw,.25,r4,1);
  bx(0,28,0,4,4,4,24,pit,32,0,8,8,8,.5,0,1);
  SKU.c=1;SKU.s=0;
  SKT.c=1;SKT.s=0;
  skinMesh=updDyn(skinMesh,B.v,B.nf*4,B.i,B.nf*6);
  gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform3f(U.off,0,0,0);
  gl.bindVertexArray(skinMesh.vao);gl.drawElements(gl.TRIANGLES,skinMesh.n,gl.UNSIGNED_INT,0);
+ if(p.held&&pose!==2&&em!==7){ // 손에 든 아이템 (누워 있을 때는 숨김)
+  if(lean){SKU.c=Math.cos(lean);SKU.s=Math.sin(lean)}
+  heldDraw(p.held,-ax,a3,e3,r3,yw,ox,oy,oz);
+  SKU.c=1;SKU.s=0;
+ }
+ const ar=p.ar;if(!ar||!ar.some(Boolean))return;
+ B.nf=0;SKT.c=pose===2||em===7?0:1;SKT.s=pose===2||em===7?-1:0;if(lean){SKU.c=Math.cos(lean);SKU.s=Math.sin(lean)}
+ if(ar[2]||ar[3]){limb(-2,6,2,a1,k1,0,16,4,.45);limb(2,6,2,a2,k2,16,48,4,.45)}
+ if(ar[1]){bx(0,18,0,4,6,2,24,0,16,16,8,12,4,.55,0,1);limb(-ax,18,ah,a3,e3,40,16,aw,.5,r3,1);limb(ax,18,ah,a4,e4,32,48,aw,.5,r4,1)}
+ if(ar[0])bx(0,28,0,4,4,4,24,pit,0,0,8,8,8,.85,0,1);
+ SKU.c=1;SKU.s=0;SKT.c=1;SKT.s=0;
+ skinMesh=updDyn(skinMesh,B.v,B.nf*4,B.i,B.nf*6);
+ gl.bindTexture(gl.TEXTURE_2D,armorTex(ar,aw,Math.floor(tNow()*10)%12));gl.bindVertexArray(skinMesh.vao);gl.drawElements(gl.TRIANGLES,skinMesh.n,gl.UNSIGNED_INT,0);
 }
 
 /* ===================== 다른 플레이어 그리기 ===================== */
@@ -4254,7 +4413,7 @@ function drawPlayers(dt){
  }
 if(view3&&state==='play'){ // 3인칭: 내 캐릭터도 그린다
   const spd=Math.hypot(P.vx,P.vz);
-  skinPlayer({yaw:cam.yaw,pitch:cam.pitch,skinTex:SKIN.tex||null,slim:SKIN.slim,pose:myPose(),bf:P.sit?P.sit.f:0,em:EMO.id,emT:EMO.t},Math.sin(P.walk*2.2)*Math.min(1,spd/3)*.8,P.x-rc.x,P.y-(P.sneak?.15:0)-rc.y,P.z-rc.z);
+  skinPlayer({ar:ARM,held:hotbar[P.sel],walk:P.walk,spd:Math.hypot(P.vx,P.vz),sneak:P.sneak,yaw:cam.yaw,pitch:cam.pitch,skinTex:SKIN.tex||null,slim:SKIN.slim,pose:myPose(),bf:P.sit?P.sit.f:0,em:EMO.id,emT:EMO.t},Math.sin(P.walk*2.2)*Math.min(1,spd/3)*.8,P.x-rc.x,P.y-(P.sneak?.15:0)-rc.y,P.z-rc.z);
  }
  gl.bindTexture(gl.TEXTURE_2D,tex);
  drawAnimals(dt);drawDrops();if(!eb.nf)return;
@@ -4579,7 +4738,7 @@ function syncVit(){const v=$('vit'),h=$('hot');if(!v||!h)return;const r=h.getBou
 addEventListener('resize',()=>{if(typeof syncVit==='function')setTimeout(syncVit,50)});
 function renderVitals(){
  if(!SVMODE)return;
- const e=$('vit');if(!e)return;const on=state==='play';e.style.display=on?'block':'none';if(!on)return;
+ const e=$('vit');if(!e)return;const on=state==='play';e.style.display=on?'flex':'none';if(!on)return;
  {const now=mono();if(now-(renderVitals.t||0)>400){renderVitals.t=now;syncVit()}}
  const k=P.hp+'|'+P.food;if(k===_vk)return;_vk=k;
  let h='',f='';
@@ -4613,7 +4772,7 @@ function playerDie(why){
 function respawn(){
  if(!P.dead)return;
  P.hp=20;P.food=20;P.exh=0;P.hurtT=1.5;P.dead=false;P.fly=false;_vk='';
- for(let i=0;i<40;i++){const [x,z]=findSpawn();if(placeAtSurface(x,z,true))break}
+ if(!spawnAtBed())for(let i=0;i<40;i++){const [x,z]=findSpawn();if(placeAtSurface(x,z,true))break}
  cam.yaw=Math.random()*6.28;cam.pitch=0;
  ui='';showOv('ovDead',false);renderVitals();saveInv();lockPointer();
 }
@@ -5660,11 +5819,36 @@ function sleepIn(){
  },900);
 }
 
+/* ---- 침대 스폰: 침대를 누르면 그 침대가 내 스폰 위치가 됨 (방 + 닉네임별 저장). 침대가 없어지면 랜덤 스폰 ---- */
+const bedKey=()=>'wc_bed_'+ROOM+'_'+bkey(net.name||'player');
+const bedMem=new Map(); // 저장소를 못 쓰는 환경 대비
+function setBedSpawn(x,y,z){
+ const k=bedKey(),v=JSON.stringify({x,y,z});if(bedMem.get(k)===v)return;
+ const old=loadBedSpawn();bedMem.set(k,v);try{localStorage.setItem(k,v)}catch(e){}
+ if(!old||old.x!==x||old.y!==y||old.z!==z)chatAdd('','🛏 이 침대를 스폰 위치로 설정했습니다','sys');
+}
+function loadBedSpawn(){const k=bedKey();try{return JSON.parse(bedMem.get(k)||localStorage.getItem(k)||'null')}catch(e){return null}}
+function clearBedSpawn(){const k=bedKey();bedMem.delete(k);try{localStorage.removeItem(k)}catch(e){}}
+function spawnAtBed(){ // 침대에서 태어났으면 true
+ const s=loadBedSpawn();if(!s||![s.x,s.y,s.z].every(Number.isInteger))return false;
+ ensureAround(s.x>>4,s.z>>4,2);
+ const fi=FURN[getBlock(s.x,s.y,s.z)];
+ if(!fi||fi.t!=='bed'){clearBedSpawn();chatAdd('','침대가 없어져서 랜덤 위치에서 태어났습니다','sys');return false}
+ const f=fi.f,l=(f+1)&3,r=(f+3)&3,cx=s.x+.5,cz=s.z+.5;
+ let spot=null;
+ for(const [dx,dz] of [[DX[l],DZ[l]],[DX[r],DZ[r]],[-DX[f],-DZ[f]],[DX[f],DZ[f]],[-DX[f]*2,-DZ[f]*2],[DX[f]*2,DZ[f]*2]]){
+  const nx=cx+dx,nz=cz+dz,q=getBlock(Math.floor(nx),s.y-1,Math.floor(nz));
+  if(q&&SOLID[q]&&!boxHit(nx,s.y,nz)){spot=[nx,s.y+.01,nz];break}
+ }
+ if(!spot)spot=standSpot(s.x,s.y,s.z);
+ teleport(spot[0],spot[1],spot[2]);return true;
+}
 /* ---- 침대: 누르면 침대 위에 눕고(몸이 눕는 자세), 밤이면 곧 잠들어 아침이 됨. 이동 키를 누르면 일어남 ---- */
 function lieOn(h){
  if(state!=='play'||ui)return;
  if(P.sit){standUp();return}
  const fi=FURN[h.b];if(!fi||fi.t!=='bed')return;
+ setBedSpawn(h.x,h.y,h.z);
  const sg=fi.part?-1:1,fx=h.x-(fi.part?DX[fi.f]:0),fz=h.z-(fi.part?DZ[fi.f]:0); // 발쪽 칸
  const cx=fx+DX[fi.f]*.5+.5,cz=fz+DZ[fi.f]*.5+.5;
  P.sit={x:h.x,y:h.y,z:h.z,t:'bed',f:fi.f,cx,cz};P.x=cx;P.z=cz;P.y=h.y+.5;P.vx=P.vy=P.vz=0;P.sneak=false;
@@ -6033,7 +6217,7 @@ function frame(t){
   }
   let rem=dt;while(rem>0){const s=Math.min(rem,.016);stepPlayer(s,mv);rem-=s}
   cam.x=P.x;cam.y=P.y+(P.sit?(P.sit.t==='bed'?.4:EYE-.45):(P.sneak?EYE-.3:EYE));cam.z=P.z;
-  sendT-=dt;if(sendT<=0&&peers.size){sendT=.1;netBroadcast({k:'st',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),r:+cam.yaw.toFixed(2),p:+cam.pitch.toFixed(2),b:hotbar[P.sel],sn:P.sneak?1:0,po:myPose(),bf:P.sit?P.sit.f:0,em:EMO.id},false)}
+  sendT-=dt;if(sendT<=0&&peers.size){sendT=.1;netBroadcast({k:'st',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),r:+cam.yaw.toFixed(2),p:+cam.pitch.toFixed(2),b:hotbar[P.sel],sn:P.sneak?1:0,po:myPose(),bf:P.sit?P.sit.f:0,em:EMO.id,ar:ARM},false)}
   saveT-=dt;if(saveT<=0){saveT=30;savePos()}
  }else{ // 타이틀 배경: 스폰 위를 천천히 돌며 둘러본다
   const a=t/9000;cam.x=5000+Math.cos(a)*28;cam.z=5000+Math.sin(a)*28;cam.y=46;cam.pitch=-.35;
@@ -6068,6 +6252,7 @@ function frame(t){
  gl.depthMask(true);gl.disable(gl.BLEND);
  shEnd(w,h,t);
  if(state==='play'){
+  drawFirstArm();
   updateTags(innerWidth,innerHeight);updateAnimalTags(innerWidth,innerHeight);tvUpdate(innerWidth,innerHeight);
   if(showInfo)$('pos').textContent=`위치 ${P.x.toFixed(1)} / ${P.y.toFixed(1)} / ${P.z.toFixed(1)}   프레임 ${fps}   ${P.fly?'[비행]':''}${micOn?'[마이크]':''}`+'\n'+`월드 크기 ${WORLD}×${WORLD} · 내가 바꾼 블록 ${editCount}개 · ${Math.floor(curHour())}시${TLOCK!==null?'(고정)':''}`;
  }
