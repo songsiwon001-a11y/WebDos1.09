@@ -2750,6 +2750,7 @@ function peerMsg(p,s){
    if(!n||n===OWNER||typeof lv!=='number'||lv<0||lv>3||lv%1)break;
    if(canSetRole(lvOf(p.name),lvOf(n),lv)){setRole(n,lv);if(!m.s&&n===String(net.name).toLowerCase())chatAdd('',lv?RNAME[lv]+' 권한이 부여되었습니다':'관리자 권한이 해제되었습니다','sys')}
   }break;
+  case 'rf':if(lvOf(p.name)>=3)reloadSelf(p.name+' 님이 업데이트를 위해 새로고침합니다',2000);break;
   case 'say':if(lvOf(p.name)>=1){const t=sayClean(m.t);if(t&&(!m.to||String(m.to).toLowerCase()===String(net.name).toLowerCase()))showNotice(t,p.name,!!m.to)}break;
   case 'aq':if(typeof m.i==='string'&&m.i.length<=40)auServe(p,m.i);break;
   case 'ax':if(typeof m.i==='string')auNo(p,m.i);break;
@@ -2934,6 +2935,21 @@ function runCommand(raw){
  if(SVMODE&&myRole()<3&&c.names.some(n=>SV_BLOCKED.has(n)))return sys('서바이벌 서버에서는 사용할 수 없는 명령어입니다 (소유자 전용)');
  try{c.run(a)}catch(e){sys('명령을 실행하지 못했습니다')}
 }
+/* ---- 전체 새로고침 (joon0824 전용): 업데이트한 파일을 모두가 다시 불러오게 한다 ---- */
+let rfBusy=false;
+async function reloadSelf(msg,wait){
+ if(rfBusy)return;rfBusy=true;
+ chatAdd('',msg,'sys');toast(msg,wait+4000);
+ try{saveNow();savePos()}catch(e){}
+ const t=new Promise(r=>setTimeout(r,wait));
+ try{await Promise.race([Promise.resolve(csFlush()),new Promise(r=>setTimeout(r,4000))])}catch(e){} // 월드 저장을 마친 뒤 (최대 4초)
+ await t;location.reload();
+}
+cmd(['새로고침','reload'],3,'/새로고침','접속한 모두의 화면을 새로고침 (joon0824 전용)',()=>{
+ if(myRole()<3)return;
+ netBroadcast({k:'rf'},true);
+ reloadSelf('3초 뒤 모두 새로고침합니다',3000);
+});
 /* ---- 모두 ---- */
 cmd(['help','도움말','?'],0,'/help [명령어]','사용할 수 있는 명령어 목록',a=>{
  if(a[0]){const c=CMDS[a[0].replace(/^\//,'').toLowerCase()];if(!c)return sys('없는 명령어입니다');return sys(c.use+' — '+c.desc+' ['+RNAME[c.lv]+' 이상] 별칭: '+c.names.map(n=>'/'+n).join(' '))}
