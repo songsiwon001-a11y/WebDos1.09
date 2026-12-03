@@ -2665,11 +2665,12 @@ function peerSend(p,m,rel){
  try{ch.send(JSON.stringify(m))}catch(e){}
 }
 function netBroadcast(m,rel){for(const p of peers.values())if(p.open)peerSend(p,m,rel)}
+const GEAR_VER=2; // 장비(갑옷·든 아이템) 표시 버전
 function peerOpen(p){
  p.open=true;p.rx=mono();net.retry[p.id]=0;
  for(const ms of [400,1500,3500])setTimeout(()=>{if(peers.get(p.id)===p&&p.open)peerSend(p,{k:'ck',a:Date.now()},false)},ms);
  setTimeout(()=>{if(peers.get(p.id)===p)peerPath(p)},1500);setTimeout(()=>{if(peers.get(p.id)===p)peerPath(p)},7000);
- peerSend(p,{k:'hi',n:net.name,mt:maxT},true);sendSkinTo(p);setTimeout(()=>{if(peers.get(p.id)===p&&p.open)tvDurShare(p)},800);updateStat();
+ peerSend(p,{k:'hi',n:net.name,mt:maxT,gv:GEAR_VER},true);sendSkinTo(p);setTimeout(()=>{if(peers.get(p.id)===p&&p.open)tvDurShare(p)},800);updateStat();
  if(!net.synced&&!net.pulling)pullFrom(p);
 }
 async function peerPath(p){ // 실제로 선택된 연결 경로가 직접인지 중계 서버 경유인지 확인 (~ 키 진단 창에 표시)
@@ -2709,7 +2710,9 @@ function peerMsg(p,s){
   case 'hi':p.name=cleanName(m.n)||'PLAYER';seenNames.add(String(p.name).toLowerCase());p.mt=fin(m.mt)?m.mt:0;
    if(isBanned(p.name)){banPeer(p,true);break} // 차단된 닉네임은 즉시 연결 종료
    if(myRole()>=1)for(const [bn,r] of banRec)peerSend(p,{k:'bn',n:bn,on:r[0],t:r[1],s:1},true); // 새로 온 사람에게 차단 기록 전달
-   if(!p.hiDone){p.hiDone=true;chatAdd('',p.name+' 님이 들어왔습니다','sys')}
+   if(!p.hiDone){p.hiDone=true;chatAdd('',p.name+' 님이 들어왔습니다','sys');
+    if((m.gv|0)<GEAR_VER)chatAdd('','⚠ '+p.name+' 님은 예전 파일을 쓰고 있어요. 갑옷·아이템이 안 보일 수 있으니 같은 새 파일로 접속해 주세요','sys');
+    else chatAdd('','✔ '+p.name+' 님도 같은 장비 표시 버전입니다','sys')}
    // 새로 들어온 사람에게: 바뀐 시간 / 내가 알고 있는 권한 목록(슈퍼어드민 이상일 때) 전달
    if(TTOUCH)peerSend(p,{k:'tm',h:curHour(),lk:TLOCK!==null?1:0,s:1},true);
    dropsTo(p);
