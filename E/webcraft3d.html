@@ -1439,8 +1439,8 @@ function netherCol(d,wx,wz,i0,ems){
 const EC_X=EX0+128,EC_Z=EZ0+128,EN_R=66;
 const endTop=(x,z)=>30+Math.floor(fbm(x*.06,z*.06,SEED+401,2)*3);
 const EN_PILL=[];for(let i=0;i<10;i++){const a=i/10*6.2832;EN_PILL.push([Math.round(EC_X+Math.cos(a)*40),Math.round(EC_Z+Math.sin(a)*40),38+((i*7)%5)*4])}
-const ENISL=[[86,-40],[-88,-20],[-40,90],[30,-92]].map(([a,b])=>[EC_X+a,EC_Z+b]),EN_ISL_R=7;
-const EN_GWM=[EC_X+30,EC_Z-30],EN_CITY=[EC_X-30,EC_Z+30];
+const CONT=[EC_X+72,EC_Z+72],CONT_R=30;
+const EN_GWM=[EC_X+30,EC_Z-30],EN_CITY=[CONT[0],CONT[1]];
 function endCol(d,wx,wz,i0,ems){
  const dx=wx-EC_X,dz=wz-EC_Z,dist=Math.hypot(dx,dz),ES=BIDs('엔드 스톤');let top=-1,mx=0;
  if(dist<=EN_R){top=endTop(wx,wz);const depth=Math.max(2,Math.round(26*Math.pow(1-dist/EN_R,.8))+2);
@@ -1455,16 +1455,14 @@ function endCol(d,wx,wz,i0,ems){
  if(Math.abs(dx)<=2&&Math.abs(dz)<=2&&top>0){d[(top*CH)*CH+i0]=(Math.abs(dx)===2||Math.abs(dz)===2)?B_BED:W_ENDPORTAL;if(!(Math.abs(dx)===2||Math.abs(dz)===2))ems.add((top*CH)*CH+i0)}
  const pt=(y,b,e)=>{if(y<1||y>=WH)return;d[(y*CH)*CH+i0]=b;if(e)ems.add((y*CH)*CH+i0);if(y>mx)mx=y};
  if(wx===EN_GWM[0]&&wz===EN_GWM[1]&&top>0)pt(top+1,W_GATEWAY,1);
- for(const [ix,iz] of ENISL){
-  if(Math.hypot(wx-ix,wz-iz)<=EN_ISL_R){const it=endTop(ix,iz);
-   for(let y=Math.max(2,it-5);y<=it;y++)pt(y,ES);
-   if(wx===ix&&wz===iz)pt(it+1,W_GATEWAY,1);
-  }
+ if(Math.hypot(wx-CONT[0],wz-CONT[1])<=CONT_R){const c2=endTop(wx,wz);
+  for(let y=Math.max(2,c2-14);y<=c2;y++)pt(y,ES);
+  if(wx===CONT[0]-14&&wz===CONT[1])pt(c2+1,W_GATEWAY,1);
  }
  const cdx=wx-EN_CITY[0],cdz=wz-EN_CITY[1],ax=Math.abs(cdx),az=Math.abs(cdz);
  if(ax<=7&&az<=7){
   const ct=endTop(EN_CITY[0],EN_CITY[1]),PUR=BIDs('퍼퍼 블록'),BR=BIDs('엔드 스톤 벽돌');
-  for(let y=Math.max(2,Math.min(ct-4,top));y<=Math.max(top,ct);y++)pt(y,y<ct?BR:y===ct?((ax+az)%2?PUR:BR):0);
+  const tp=top>0?top:endTop(wx,wz);for(let y=Math.max(2,Math.min(ct-4,tp));y<=Math.max(tp,ct);y++)pt(y,y<ct?BR:y===ct?((ax+az)%2?PUR:BR):0);
   if(ax<=2&&az<=2){
    for(let y=ct+1;y<=ct+17;y++)pt(y,(ax===2||az===2)?(((y-ct)%4===2&&(ax+az)%2===0)?0:PUR):((y-ct)%4===1?BR:0));
    pt(ct+18,PUR);
@@ -2261,7 +2259,7 @@ function endArrive(){
  const px=EC_X-44,pz=EC_Z;ensureAround(px>>4,pz>>4,2);const ey=endTop(px,pz);
  for(let x=px-2;x<=px+2;x++)for(let z=pz-2;z<=pz+2;z++){localEdit(x,ey,z,27);for(let y=ey+1;y<=ey+4;y++)if(getBlock(x,y,z))localEdit(x,y,z,0)}
  teleport(px+.5,ey+1.01,pz+.5)}
-function goEnd(){endArrive();dragonSpawn();cam.yaw=-Math.PI/2;toast('🌌 엔드에 오신 것을 환영합니다',2500);chatAdd('','🌌 엔드 — 떨어지면 공허예요 · 엔더맨을 조심하세요 · 섬 한가운데 포탈로 돌아갈 수 있어요','sys')}
+function goEnd(){endArrive();if(!(endDefeated||edStored()))dragonSpawn();cam.yaw=-Math.PI/2;toast('🌌 엔드에 오신 것을 환영합니다',2500);chatAdd('','🌌 엔드 — 떨어지면 공허예요 · 엔더맨을 조심하세요 · 섬 한가운데 포탈로 돌아갈 수 있어요','sys')}
 function returnSurface(){
  let r=PT.ret;if(!r)try{r=JSON.parse(localStorage.getItem(hvKey())||'null')}catch(e){}
  if(r){teleport(r[0],r[1],r[2])}else{for(let i=0;i<40;i++){const [x,z]=findSpawn();if(placeAtSurface(x,z,true))break}}
@@ -2275,16 +2273,19 @@ function tryEndPortal(x,y,z){
   return true}
  return false}
 let gwCD=0;
-function gwCheck(dt){ // 엔드 게이트웨이: 중앙 섬 → 외곽 섬, 외곽 섬 → 중앙 섬
+function gwCheck(dt){
  gwCD-=dt;if(gwCD>0||state!=='play'||P.dead||curDim()!==3)return;
  const fx=Math.floor(P.x),fz=Math.floor(P.z),fy=Math.floor(P.y+.2);
  if(getBlock(fx,fy,fz)!==W_GATEWAY&&getBlock(fx,fy+1,fz)!==W_GATEWAY)return;
  gwCD=3;
- let tx,tz,ty;
- if(fx===EN_GWM[0]&&fz===EN_GWM[1]){const q=ENISL[(Math.random()*ENISL.length)|0];tx=q[0]+3;tz=q[1];ty=endTop(q[0],q[1])+1}
- else{tx=EC_X+8;tz=EC_Z+8;ty=endTop(tx,tz)+1}
- P.x=tx+.5;P.z=tz+.5;P.y=ty;P.vx=P.vy=P.vz=0;P.ground=false;P.gl=false;
- sfx(.2,300);toast('🌀 엔드 게이트웨이를 통과했습니다',2000);
+ let tx,tz;
+ if(fx===EN_GWM[0]&&fz===EN_GWM[1]){
+  if(!(endDefeated||edStored())){toast('🔒 게이트웨이가 잠겨 있습니다 · 중앙 섬의 엔더 드래곤을 먼저 처치하세요',3000);return}
+  tx=CONT[0]-11;tz=CONT[1];
+ }else if(fx===CONT[0]-14&&fz===CONT[1]){tx=EC_X+8;tz=EC_Z+8}
+ else return;
+ P.x=tx+.5;P.z=tz+.5;P.y=endTop(tx,tz)+1;P.vx=P.vy=P.vz=0;P.ground=false;P.gl=false;
+ sfx(.2,300);toast('🌀 게이트웨이를 통과했습니다',2000);
 }
 function portalTick(dt){gwCheck(dt);
  if(P.dead||P.sit)return;const fx=Math.floor(P.x),fz=Math.floor(P.z),dm=curDim();
@@ -3066,6 +3067,7 @@ function peerMsg(p,s){
    if(on){if(n===bkey(net.name))kickMe(p.name);else{const q=peerByName(n);if(q)banPeer(q,false)}}
    else if(!m.s)chatAdd('',n+' 님의 차단이 해제되었습니다','sys');
   }break;
+  case 'ed':endDefeated=true;try{localStorage.setItem('wc_edd_'+ROOM,'1')}catch(e){}break;
   case 'dh':{let a=animals.get(m.id);if(!a){a={id:m.id,type:'dragon',own:true,x:m.x,y:m.y,z:m.z,vx:0,vy:0,vz:0,yaw:m.yaw,tx:m.x,ty:m.y,tz:m.z,tyaw:m.yaw,owner:'',sit:false,walk:0,spd:0,ai:{t:0,dx:0,dz:0},panic:0,hp:m.hp,nat:false,ground:false,seen:mono(),fdx:0,fdz:0};animals.set(a.id,a)}a.own=true;a.hp=m.hp;a.mode=m.mode;a.ph=m.ph;a.mt=m.mt}break;
   case 'an':if(Array.isArray(m.a)){let cnt=0;const now=mono();
    for(const e of m.a){
@@ -4811,7 +4813,7 @@ function stepAnimal(a,dt){
  if(!getChunk(Math.floor(a.x/CH),Math.floor(a.z/CH)))return;
  let dx=0,dz=0,sp=0;
  if(a.panic>0){a.panic-=dt;dx=a.fdx;dz=a.fdz;sp=T.run}
- else if(T.hostile){
+ else if(T.hostile&&(a.type!=='enderman'||a.angry>0)){
   let tx=0,tz=0,bd=26*26,fnd=false;
   if(state==='play'&&!P.dead){const d=(P.x-a.x)*(P.x-a.x)+(P.z-a.z)*(P.z-a.z);if(d<bd){bd=d;tx=P.x;tz=P.z;fnd=true}}
   for(const p of peers.values())if(p.open&&p.has){const d=(p.rx_-a.x)*(p.rx_-a.x)+(p.rz-a.z)*(p.rz-a.z);if(d<bd){bd=d;tx=p.rx_;tz=p.rz;fnd=true}}
@@ -4858,6 +4860,7 @@ function natSpawn(dt){
 }
 function animalTick(dt){
  dragonDedupe();
+ endermanGaze(dt);
  if(!inAlt(P.x,P.z)){natSpawn(dt);if(SVMODE)mobSpawn(dt)}else if(SVMODE)altMobSpawn(dt)
  for(const a of [...animals.values()]){
   if(!a.own)continue;
@@ -4881,7 +4884,7 @@ function drawAnimals(dt){
    a.spd+=(Math.hypot(a.x-ox,a.z-oz)/Math.max(dt,.001)-a.spd)*.2;a.walk+=a.spd*dt;
    if(mono()-a.seen>3500){animals.delete(a.id);continue}
   }
-  const dx=a.x-rc.x,dy=a.y-rc.y,dz=a.z-rc.z;if(dx*dx+dz*dz>4900)continue;
+  const dx=a.x-rc.x,dy=a.y-rc.y,dz=a.z-rc.z;if(dx*dx+dz*dz>(a.type==='dragon'?250000:4900))continue;
   if(eb.nf>eb.cap-60)break;
   const T=ATYPES[a.type],yw=a.yaw+Math.PI,s0=eb.nf,sw=a.sit?0:Math.sin(a.walk*3)*Math.min(1,a.spd/2)*.8;
   {const bc=a.burn?[1,.35+Math.random()*.35,.08]:null;for(const q of T.parts)pushBox(q[0],q[1]-(a.sit&&!q[7]?.1:0),q[2],q[3],q[4],q[5],yw,0,q[8],q[2],q[7]*sw,bc||q[6],eb)}
@@ -5064,7 +5067,7 @@ function dragonDedupe(){
 }
 function dragonSpawn(){
  for(const a of animals.values())if(a.type==='dragon')return;
- const a=spawnAnimal('dragon',EC_X,50,EC_Z+60,'',false);
+ const a=spawnAnimal('dragon',EC_X,50,EC_Z,'',false);
  if(a){a.hp=200;a.mode='circle';a.ph=0;a.mt=0;chatAdd('','🐉 엔더 드래곤이 나타났습니다!','sys');toast('🐉 엔더 드래곤이 나타났습니다!',2600)}
 }
 function dragonStep(a,dt){ // 원을 그리며 날다가 7초마다 플레이어에게 급강하
@@ -5088,12 +5091,29 @@ function dragonStep(a,dt){ // 원을 그리며 날다가 7초마다 플레이어
    a.mode='climb';a.mt=0;
   }
  }else if(a.mode==='climb'){tx=a.x;ty=56;tz=a.z;if(a.mt>2.5){a.mode='circle';a.mt=0}}
- else{tx=EC_X+Math.cos(a.ph)*46;tz=EC_Z+Math.sin(a.ph)*46;ty=50+Math.sin(a.ph*2)*3}
+ else{tx=EC_X+Math.cos(a.ph)*34;tz=EC_Z+Math.sin(a.ph)*34;ty=50+Math.sin(a.ph*2)*3}
  const dx=tx-a.x,dy=ty-a.y,dz=tz-a.z,d=Math.hypot(dx,dy,dz)||1,st=Math.min(d,sp*dt);
  a.x+=dx/d*st;a.y+=dy/d*st;a.z+=dz/d*st;
  a.x=clamp(a.x,EX0+6,EX1-6);a.z=clamp(a.z,EZ0+6,EZ1-6);a.y=clamp(a.y,14,58);
  if(Math.hypot(dx,dz)>.3){let dyw=Math.atan2(-dx,-dz)-a.yaw;dyw=Math.atan2(Math.sin(dyw),Math.cos(dyw));a.yaw+=dyw*Math.min(1,dt*4)}
  a.spd=sp*.35;
+}
+let endDefeated=false;
+function edStored(){try{return localStorage.getItem('wc_edd_'+ROOM)==='1'}catch(e){return false}}
+function setEndDefeated(){
+ endDefeated=true;try{localStorage.setItem('wc_edd_'+ROOM,'1')}catch(e){}
+ netBroadcast({k:'ed'},true);toast('🐉 드래곤을 처치했습니다! 중앙 섬의 게이트웨이로 엔드 시티 대륙에 갈 수 있어요',4000);
+}
+function endermanGaze(dt){ // 엔더맨의 얼굴(머리)을 똑바로 보면 화가 나고, 10초 뒤 진정
+ if(state!=='play'||P.dead)return;
+ const f=fwdOf(cam.yaw,cam.pitch);
+ for(const a of animals.values()){
+  if(a.type!=='enderman'||!a.own)continue;
+  if(a.angry>0)a.angry-=dt;
+  const dx=a.x-cam.x,dy=(a.y+2.7)-cam.y,dz=a.z-cam.z,d=Math.hypot(dx,dy,dz);
+  if(d>24||d<1)continue;
+  if((f[0]*dx+f[1]*dy+f[2]*dz)/d>.93)a.angry=10;
+ }
 }
 let altMobT=3;
 function altMobSpawn(dt){
@@ -5116,7 +5136,7 @@ function mobDrop(a){
  if(t==='pig'||t==='cow')l=[FOOD_RAW,FOOD_RAW];else if(t==='sheep'||t==='chicken')l=t==='sheep'?[FOOD_RAW,16]:[FOOD_RAW];
  else if(t==='zombie'&&Math.random()<.35){const bn=findBlock('뼈');if(bn>0)l=[bn]}
  if(t==='blaze'){if(Math.random()<.85)l.push(W_BPOW);if(Math.random()<.35)l.push(W_BROD)}if(t==='enderman'&&Math.random()<.85)l.push(W_PEARL);if(t==='cow')l.push(W_LEATHER);if(t==='chicken')l.push(W_FEATHER);if(t==='zombie'){const r=Math.random();if(r<.08)l.push(W_CARROT);else if(r<.16)l.push(W_POTATO);else if(r<.18)l.push(W_ING_I)}
- if(t==='dragon'){l=[W_PEARL,W_PEARL,W_PEARL,W_PEARL,W_EYE,W_EYE];chatAdd('','🐉 엔더 드래곤을 물리쳤습니다!','sys')}
+ if(t==='dragon'){l=[W_PEARL,W_PEARL,W_PEARL,W_PEARL,W_EYE,W_EYE];chatAdd('','🐉 엔더 드래곤을 물리쳤습니다!','sys');setEndDefeated()}
 for(const b of l)dropOut(b,a.x,a.y+.6,a.z);
 }
 function armorFactor(){let r=0;for(const b of ARM){if(!b||DEF[b].elytra)continue;const n=DEF[b].name;r+=n.startsWith('네더라이트')?.11:n.startsWith('다이아몬드')?.09:.06}r+=armN('보호')*.03;return 1-Math.min(.6,r)}
@@ -5237,7 +5257,7 @@ function survTick(dt){
  if(P.food<=0){P.starveT+=dt;if(P.starveT>=4){P.starveT=0;if(P.hp>1){P.hp--;hurtFlash()}}}else P.starveT=0;
  const now=mono();
  for(const a of animals.values()){
-  const T=ATYPES[a.type];if(!T||!T.hostile)continue;
+  const T=ATYPES[a.type];if(!T||!T.hostile)continue;if(a.type==='enderman'&&!(a.angry>0))continue;
   const dx=P.x-a.x,dz=P.z-a.z,dy=P.y-a.y,h=Math.hypot(dx,dz);
   if(h<1.15&&dy>-1.7&&dy<1.9&&now-(a.atk||0)>1000){a.atk=now;hurtPlayer(3,dx/(h||1),dz/(h||1),T.n+'에게 당했습니다')}
  }
@@ -6656,6 +6676,7 @@ function frame(t){
  const vis=[];
  for(const c of chunks.values()){
   if(!c.m)continue;
+  if(state==='play'&&curDim()!==0&&!inAlt(c.cx*CH+8,c.cz*CH+8))continue;
   const ox=c.cx*CH-rc.x,oz=c.cz*CH-rc.z,mx=ox+8,mz=oz+8,dist=Math.hypot(mx,mz);
   if(dist>RD*CH+24)continue;
   if(dist>26&&(mx*f[0]+mz*f[2])/dist<-.2-Math.max(0,(0)))continue;
@@ -6709,7 +6730,7 @@ const SPLASHES=[
 '외부 라이브러리 없음!','픽셀이 곧 예술이다','네모난 세상','블록 하나하나가 소중해요','부수고 쌓고 반복!',
 '오늘은 뭘 지어볼까?','대저택 짓기 도전!','지하 벙커 만들기','하늘 위 집 짓기','다리를 놓아 건너요',
 '피라미드는 사암으로','성벽은 석재 벽돌로','정원은 잔디로','분수는 물 블록으로','등대는 발광석으로',
-'버그가 아니라 기능입니다','가끔 렉도 낭만','이 문구는 랜덤입니다','150개 중 하나!','타노블레이드는 죽지 않는다.'
+'버그가 아니라 기능입니다','가끔 렉도 낭만','이 문구는 랜덤입니다','150개 중 하나!','타이노블레이드는 죽지 않는다.'
 ];
 let _splashLast=-1;
 function fitSplash(){const e=$('splash');if(!e)return;e.style.fontSize='20px';const max=320;if(e.scrollWidth>max)e.style.fontSize=Math.max(11,Math.floor(20*max/e.scrollWidth))+'px'}
