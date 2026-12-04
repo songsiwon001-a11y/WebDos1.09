@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>WebCraft - 정식 버전 1.2</title>
+<title>WebCraft - 정식 버전 1.3</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/neodgm/neodgm-webfont@latest/neodgm/style.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
 <style>
@@ -86,7 +86,7 @@ input.t{width:100%;padding:9px;background:#111;color:#fff;border:2px solid #666;
 <div id="tab"></div>
 
 <div class="ov" id="ovTitle" style="display:flex">
- <div id="versionBadge">정식 버전 1.2</div>
+ <div id="versionBadge">정식 버전 1.3</div>
  <div class="card">
   <div class="logoWrap"><h1>WebCraft</h1><div id="splash"></div></div>
   <div class="sub">멀티플레이 지원<br>16명과 함께하는 야생</div>
@@ -856,7 +856,7 @@ const BUCKET_E=itm('양동이',bucketF(false),{bucket:1});
 const BUCKET_W=itm('물 양동이',bucketF(true),{bucket:2});
 rshp(['I I',' I '],{I:W_ING_I},BUCKET_E);
 /* ===================================================================
-   정식 버전 1.2 — 새 블록 대량 추가
+   정식 버전 1.3 — 엔드 확장 (엔더 드래곤 · 엔드 시티 · 게이트웨이 · 겉날개 · 폭죽)
    · 번호는 저장된 맵과 호환되도록 기존 블록 뒤에만 붙습니다 (최대 1023)
    · 빛을 내는 블록(emit)은 lum 만큼 주변까지 밝아집니다
    · 종류: 빛 · 양털 · 기와 · 타일 · 대리석 · 벽지 · 금속 · 보석 · 자연 · 먹거리 · 투명 · 건축 재료
@@ -964,6 +964,12 @@ def('엔드 포탈',W_EPTX,W_EPTX,W_EPTX,{trans:true,solid:false,emit:true,lum:7
 const W_ENDPORTAL=DEF.length-1;
 const W_EFRAME=DEF.findIndex(d=>d&&d.name==='엔드 포탈 틀');
 const W_EFRAME_E=fxc('엔드 포탈 틀(눈)',[40,100,90],14,(x,y)=>{const d=Math.hypot(x-7.5,y-7.5);return d<3.4?(d<1.7?[90,230,120]:[16,112,98]):((x<2||y<2||x>13||y>13)?[26,70,62]:null)},{nopal:1});
+/* ============ 1.3 엔드 확장: 엔드 게이트웨이 · 겉날개 · 폭죽 ============ */
+def('엔드 게이트웨이',W_EPTX,W_EPTX,W_EPTX,{trans:true,solid:false,emit:true,lum:9,nopal:1,nodrop:1});const W_GATEWAY=DEF.length-1;
+const W_ELYTRA=itm('겉날개',(x,y)=>{const m=Math.abs(x-7.5);if(m>7||y<2||y>13)return null;if(m<1)return [70,70,80];const t=3+m*.6;if(y<t||y>13-m*.4)return null;return m>5?[200,200,215]:(y%2?[168,176,196]:[190,196,214])},{armor:1,elytra:1});
+const W_FIREW=itm('폭죽',(x,y)=>{if(x>=7&&x<=8&&y>=4&&y<=12)return [150,110,70];if(Math.abs(x-7.5)+Math.abs(y-3)<=2.5)return (x+y)%2?[255,80,80]:[255,220,60];return null});
+rshp(['LFL','LFL',' L '],{L:W_LEATHER,F:W_FEATHER},W_ELYTRA);
+rsls([W_STICK,W_BROD],W_FIREW,3);
 W_DROPMAP[W_EFRAME_E]=W_EFRAME;
 const COLS=['흰색','주황색','자홍색','하늘색','노란색','연두색','분홍색','회색','연회색','청록색','보라색','파란색','갈색','초록색','빨간색','검은색'];
 const COLRGB=[[240,240,240],[240,130,30],[200,70,200],[100,170,235],[240,220,50],[130,215,50],[245,150,175],[90,90,95],[160,160,165],[30,160,160],[130,50,190],[50,70,200],[120,75,40],[70,100,40],[190,40,40],[30,30,34]];
@@ -1433,6 +1439,8 @@ function netherCol(d,wx,wz,i0,ems){
 const EC_X=EX0+128,EC_Z=EZ0+128,EN_R=66;
 const endTop=(x,z)=>30+Math.floor(fbm(x*.06,z*.06,SEED+401,2)*3);
 const EN_PILL=[];for(let i=0;i<10;i++){const a=i/10*6.2832;EN_PILL.push([Math.round(EC_X+Math.cos(a)*40),Math.round(EC_Z+Math.sin(a)*40),38+((i*7)%5)*4])}
+const ENISL=[[86,-40],[-88,-20],[-40,90],[30,-92]].map(([a,b])=>[EC_X+a,EC_Z+b]),EN_ISL_R=7;
+const EN_GWM=[EC_X+30,EC_Z-30],EN_CITY=[EC_X-30,EC_Z+30];
 function endCol(d,wx,wz,i0,ems){
  const dx=wx-EC_X,dz=wz-EC_Z,dist=Math.hypot(dx,dz),ES=BIDs('엔드 스톤');let top=-1,mx=0;
  if(dist<=EN_R){top=endTop(wx,wz);const depth=Math.max(2,Math.round(26*Math.pow(1-dist/EN_R,.8))+2);
@@ -1445,6 +1453,24 @@ function endCol(d,wx,wz,i0,ems){
   const t0=endTop(px,pz);for(let y=t0;y<=ph;y++)d[(y*CH)*CH+i0]=27;
   d[((ph+1)*CH)*CH+i0]=15;ems.add(((ph+1)*CH)*CH+i0);mx=Math.max(mx,ph+1)}}
  if(Math.abs(dx)<=2&&Math.abs(dz)<=2&&top>0){d[(top*CH)*CH+i0]=(Math.abs(dx)===2||Math.abs(dz)===2)?B_BED:W_ENDPORTAL;if(!(Math.abs(dx)===2||Math.abs(dz)===2))ems.add((top*CH)*CH+i0)}
+ const pt=(y,b,e)=>{if(y<1||y>=WH)return;d[(y*CH)*CH+i0]=b;if(e)ems.add((y*CH)*CH+i0);if(y>mx)mx=y};
+ if(wx===EN_GWM[0]&&wz===EN_GWM[1]&&top>0)pt(top+1,W_GATEWAY,1);
+ for(const [ix,iz] of ENISL){
+  if(Math.hypot(wx-ix,wz-iz)<=EN_ISL_R){const it=endTop(ix,iz);
+   for(let y=Math.max(2,it-5);y<=it;y++)pt(y,ES);
+   if(wx===ix&&wz===iz)pt(it+1,W_GATEWAY,1);
+  }
+ }
+ const cdx=wx-EN_CITY[0],cdz=wz-EN_CITY[1],ax=Math.abs(cdx),az=Math.abs(cdz);
+ if(ax<=7&&az<=7){
+  const ct=endTop(EN_CITY[0],EN_CITY[1]),PUR=BIDs('퍼퍼 블록'),BR=BIDs('엔드 스톤 벽돌');
+  for(let y=Math.max(2,Math.min(ct-4,top));y<=Math.max(top,ct);y++)pt(y,y<ct?BR:y===ct?((ax+az)%2?PUR:BR):0);
+  if(ax<=2&&az<=2){
+   for(let y=ct+1;y<=ct+17;y++)pt(y,(ax===2||az===2)?(((y-ct)%4===2&&(ax+az)%2===0)?0:PUR):((y-ct)%4===1?BR:0));
+   pt(ct+18,PUR);
+  }
+  if(ax===6&&az===6)for(let y=ct+1;y<=ct+6;y++)pt(y,PUR);
+ }
  return mx;
 }
 function genChunk(cx,cz){
@@ -2080,6 +2106,7 @@ function standUp(){
  for(const [dx,dz] of c){const nx=cx+dx,nz=cz+dz;if(!boxHit(nx,s.y,nz)){P.x=nx;P.z=nz;P.y=s.y;return}}
  P.x=cx;P.z=cz;P.y=s.y+1;
 }
+const armEly=()=>!!(ARM[1]&&DEF[ARM[1]].elytra);
 function stepPlayer(dt,mv){ // mv: {f,s,jump,down,sprint}
  emoTick(mv);
  if(SVMODE&&P.fly&&myRole()<3){P.fly=false;P.vy=0}
@@ -2093,11 +2120,12 @@ function stepPlayer(dt,mv){ // mv: {f,s,jump,down,sprint}
  let wx=(-sp)*mv.f+cp*mv.s,wz=(-cp)*mv.f+(-sp)*mv.s;const l=Math.hypot(wx,wz);if(l>1){wx/=l;wz/=l}
  const feet=getBlock(Math.floor(P.x),Math.floor(P.y+.2),Math.floor(P.z)),head=getBlock(Math.floor(P.x),Math.floor(P.y+1.4),Math.floor(P.z));
  P.inWater=inWaterAt(P.x,P.y+.2,P.z)||inWaterAt(P.x,P.y+1.4,P.z);const onLad=!P.fly&&(LAD[feet]||LAD[head]);
- const sneak=!P.fly&&mv.down&&!onLad&&!P.inWater;P.sneak=sneak;let spd=P.fly?(mv.sprint?18:9):(sneak?1.35:(mv.sprint?5.8:4.3));if(P.inWater&&!P.fly)spd*=.6;spd*=SPDM*armSpd();
+ const sneak=!P.fly&&mv.down&&!onLad&&!P.inWater;P.sneak=sneak;if(!P.gl&&mv.jump&&P.vy<-1&&!P.ground&&!P.fly&&!P.inWater&&!onLad&&armEly())P.gl=true;if(P.gl&&(P.ground||P.fly||P.inWater||onLad||!armEly()))P.gl=false;const gl=!!P.gl;let spd=P.fly?(mv.sprint?18:9):(sneak?1.35:(mv.sprint?5.8:4.3));if(P.inWater&&!P.fly)spd*=.6;spd*=SPDM*armSpd();
  const tx=wx*spd,tz=wz*spd,ac=Math.min(1,dt*(P.ground||P.fly?14:3.5));
  P.vx+=(tx-P.vx)*ac;P.vz+=(tz-P.vz)*ac;
  if(P.fly){const ty=((mv.jump?1:0)-(mv.down?1:0))*(mv.sprint?14:8);P.vy+=(ty-P.vy)*Math.min(1,dt*10)}
  else if(onLad){P.vy=mv.jump?3.6:(mv.down?-4:0)}
+ else if(gl){const f=fwdOf(cam.yaw,cam.pitch),lt=Math.min(1,dt*2.5);P.vx+=(f[0]*16-P.vx)*lt;P.vz+=(f[2]*16-P.vz)*lt;P.vy+=((f[1]*14-1.4)-P.vy)*Math.min(1,dt*3)}
  else if(P.inWater){P.vy-=9*dt;P.vy*=Math.pow(.15,dt);if(mv.jump)P.vy=Math.min(P.vy+30*dt,3.6)}
  else{P.vy-=28*dt;if(P.vy<-40)P.vy=-40;if(mv.jump&&P.ground){P.vy=8.6*armJump();P.ground=false}}
  const wasG=P.ground;P.ground=false;
@@ -2196,7 +2224,7 @@ function endArrive(){
  const px=EC_X-44,pz=EC_Z;ensureAround(px>>4,pz>>4,2);const ey=endTop(px,pz);
  for(let x=px-2;x<=px+2;x++)for(let z=pz-2;z<=pz+2;z++){localEdit(x,ey,z,27);for(let y=ey+1;y<=ey+4;y++)if(getBlock(x,y,z))localEdit(x,y,z,0)}
  teleport(px+.5,ey+1.01,pz+.5)}
-function goEnd(){endArrive();cam.yaw=-Math.PI/2;toast('🌌 엔드에 오신 것을 환영합니다',2500);chatAdd('','🌌 엔드 — 떨어지면 공허예요 · 엔더맨을 조심하세요 · 섬 한가운데 포탈로 돌아갈 수 있어요','sys')}
+function goEnd(){endArrive();dragonSpawn();cam.yaw=-Math.PI/2;toast('🌌 엔드에 오신 것을 환영합니다',2500);chatAdd('','🌌 엔드 — 떨어지면 공허예요 · 엔더맨을 조심하세요 · 섬 한가운데 포탈로 돌아갈 수 있어요','sys')}
 function returnSurface(){
  let r=PT.ret;if(!r)try{r=JSON.parse(localStorage.getItem(hvKey())||'null')}catch(e){}
  if(r){teleport(r[0],r[1],r[2])}else{for(let i=0;i<40;i++){const [x,z]=findSpawn();if(placeAtSurface(x,z,true))break}}
@@ -2209,7 +2237,19 @@ function tryEndPortal(x,y,z){
   for(let ix=-1;ix<=1;ix++)for(let iz=-1;iz<=1;iz++)localEdit(cx+ix,y,cz+iz,W_ENDPORTAL);
   return true}
  return false}
-function portalTick(dt){
+let gwCD=0;
+function gwCheck(dt){ // 엔드 게이트웨이: 중앙 섬 → 외곽 섬, 외곽 섬 → 중앙 섬
+ gwCD-=dt;if(gwCD>0||state!=='play'||P.dead||curDim()!==3)return;
+ const fx=Math.floor(P.x),fz=Math.floor(P.z),fy=Math.floor(P.y+.2);
+ if(getBlock(fx,fy,fz)!==W_GATEWAY&&getBlock(fx,fy+1,fz)!==W_GATEWAY)return;
+ gwCD=3;
+ let tx,tz,ty;
+ if(fx===EN_GWM[0]&&fz===EN_GWM[1]){const q=ENISL[(Math.random()*ENISL.length)|0];tx=q[0]+3;tz=q[1];ty=endTop(q[0],q[1])+1}
+ else{tx=EC_X+8;tz=EC_Z+8;ty=endTop(tx,tz)+1}
+ P.x=tx+.5;P.z=tz+.5;P.y=ty;P.vx=P.vy=P.vz=0;P.ground=false;P.gl=false;
+ sfx(.2,300);toast('🌀 엔드 게이트웨이를 통과했습니다',2000);
+}
+function portalTick(dt){gwCheck(dt);
  if(P.dead||P.sit)return;const fx=Math.floor(P.x),fz=Math.floor(P.z),dm=curDim();
  if(dm===2&&SVMODE&&P.ground){const fb=getBlock(fx,Math.floor(P.y-.1),fz),I=neIds();if(fb===I.LV||fb===I.MG)hurtPlayer(2,0,0,'네더의 용암에 타 죽었습니다')}
  if(dm===3&&P.y<6){toast('공허로 떨어졌습니다',1800);endArrive();if(SVMODE)hurtPlayer(4,0,0,'엔드의 공허로 떨어졌습니다',true);return}
@@ -2989,6 +3029,7 @@ function peerMsg(p,s){
    if(on){if(n===bkey(net.name))kickMe(p.name);else{const q=peerByName(n);if(q)banPeer(q,false)}}
    else if(!m.s)chatAdd('',n+' 님의 차단이 해제되었습니다','sys');
   }break;
+  case 'dh':{let a=animals.get(m.id);if(!a){a={id:m.id,type:'dragon',own:true,x:m.x,y:m.y,z:m.z,vx:0,vy:0,vz:0,yaw:m.yaw,tx:m.x,ty:m.y,tz:m.z,tyaw:m.yaw,owner:'',sit:false,walk:0,spd:0,ai:{t:0,dx:0,dz:0},panic:0,hp:m.hp,nat:false,ground:false,seen:mono(),fdx:0,fdz:0};animals.set(a.id,a)}a.own=true;a.hp=m.hp;a.mode=m.mode;a.ph=m.ph;a.mt=m.mt}break;
   case 'an':if(Array.isArray(m.a)){let cnt=0;const now=mono();
    for(const e of m.a){
     if(!Array.isArray(e)||++cnt>40)break;
@@ -4729,6 +4770,7 @@ function ahit(x,y,z,w,h){ // 동물 크기 상자와 부딪히는 블록의 가�
 }
 function stepAnimal(a,dt){
  const T=ATYPES[a.type];
+ if(T.fly){dragonStep(a,dt);return}
  if(!getChunk(Math.floor(a.x/CH),Math.floor(a.z/CH)))return;
  let dx=0,dz=0,sp=0;
  if(a.panic>0){a.panic-=dt;dx=a.fdx;dz=a.fdz;sp=T.run}
@@ -4778,6 +4820,7 @@ function natSpawn(dt){
  spawnAnimal(type,x+.5,y+1.01,z+.5,'',true);
 }
 function animalTick(dt){
+ dragonDedupe();
  if(!inAlt(P.x,P.z)){natSpawn(dt);if(SVMODE)mobSpawn(dt)}else if(SVMODE)altMobSpawn(dt)
  for(const a of [...animals.values()]){
   if(!a.own)continue;
@@ -4899,8 +4942,13 @@ function useBucket(d){
   matSnd('place','water',1,0);
  }
 }
+function fireworkUse(){
+ if(!P.gl)return toast('겉날개를 입고 공중에서 점프로 활강한 뒤 쓰세요',2200);
+ const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*26;P.vy=f[1]*26;P.vz=f[2]*26;P.ground=false;
+ decSel();renderHotbar();saveInv();sfx(.25,700);toast('🎆 펑!',900);
+}
 function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르기는 무시)
- if(rep)return;const d=DEF[b];
+ if(rep)return;if(b===W_FIREW){fireworkUse();return}const d=DEF[b];
  if(d.bucket){useBucket(d);return}
  if(d.food){eatFood(b,d);return}
  if(d.armor!==undefined){equipArmor(b);return}
@@ -4942,6 +4990,49 @@ ATYPES.blaze={n:'블레이즈',w:.3,h:1.9,walk:1.3,run:3.6,hostile:true,parts:[
 ATYPES.enderman={n:'엔더맨',w:.3,h:2.9,walk:1.4,run:4.2,hostile:true,parts:[
  [-.1,.9,0,.07,.9,.07,BLK,1,1.8],[.1,.9,0,.07,.9,.07,BLK,-1,1.8],[0,2.25,0,.2,.45,.12,BLK,0,0],[0,2.95,0,.2,.2,.2,BLK,0,0],
  [-.3,2.2,0,.045,.8,.045,BLK,0,0],[.3,2.2,0,.045,.8,.045,BLK,0,0],[-.1,2.95,.2,.07,.025,.02,[.85,.25,.95],0,0],[.1,2.95,.2,.07,.025,.02,[.85,.25,.95],0,0]]};
+ATYPES.dragon={n:'엔더 드래곤',w:2.2,h:2.2,walk:0,run:0,hostile:true,fly:true,parts:[
+ [0,1.5,0,1.2,.6,2.2,[.1,.06,.14],0,0],[0,1.9,2.6,.55,.5,.7,[.12,.07,.16],0,0],[0,1.6,-.8,.45,.7,.6,[.12,.07,.16],0,0],
+ [-.3,2.25,3.3,.12,.1,.1,[.9,.2,.9],0,0],[.3,2.25,3.3,.12,.1,.1,[.9,.2,.9],0,0],
+ [-2.6,2.1,-.2,2.2,.1,1.5,[.2,.08,.26],1,2.1],[2.6,2.1,-.2,2.2,.1,1.5,[.2,.08,.26],-1,2.1]]};
+function dragonDedupe(){
+ const ds=[...animals.values()].filter(a=>a.type==='dragon');
+ if(ds.length<2)return;
+ ds.sort((p,q)=>p.id<q.id?-1:p.id>q.id?1:0);
+ for(const a of ds.slice(1)){if(a.own)removeAnimal(a,true);else animals.delete(a.id)}
+}
+function dragonSpawn(){
+ for(const a of animals.values())if(a.type==='dragon')return;
+ const a=spawnAnimal('dragon',EC_X,50,EC_Z+60,'',false);
+ if(a){a.hp=200;a.mode='circle';a.ph=0;a.mt=0;chatAdd('','🐉 엔더 드래곤이 나타났습니다!','sys');toast('🐉 엔더 드래곤이 나타났습니다!',2600)}
+}
+function dragonStep(a,dt){ // 원을 그리며 날다가 7초마다 플레이어에게 급강하
+ if(!a.own)return;
+ if(curDim()!==3){
+  const p=[...peers.values()].find(q=>q.open&&q.has&&inEn(q.rx_,q.rz));
+  if(p){peerSend(p,{k:'dh',id:a.id,x:+a.x.toFixed(2),y:+a.y.toFixed(2),z:+a.z.toFixed(2),yaw:+a.yaw.toFixed(2),hp:a.hp,mode:a.mode||'circle',ph:a.ph||0,mt:a.mt||0},true);animals.delete(a.id)}
+  else removeAnimal(a,true);
+  return;
+ }
+ if(mobDist(a)>160){removeAnimal(a,true);return}
+ a.mt=(a.mt||0)+dt;a.walk+=dt*5;a.ph=(a.ph||0)+dt*.35;
+ const ok=state==='play'&&!P.dead;
+ if(a.mode==='circle'&&ok&&a.mt>7){a.mode='dive';a.mt=0}
+ if(a.mode==='dive'&&!ok){a.mode='circle';a.mt=0}
+ let tx,ty,tz,sp=12;
+ if(a.mode==='dive'){
+  tx=P.x;ty=P.y+1.5;tz=P.z;sp=22;
+  if(Math.hypot(tx-a.x,tz-a.z)<2.5&&Math.abs(ty-a.y)<3){
+   if(mono()-(a.atk||0)>1200){a.atk=mono();const nd=Math.hypot(P.x-a.x,P.z-a.z)||1;hurtPlayer(6,(P.x-a.x)/nd,(P.z-a.z)/nd,'엔더 드래곤에게 당했습니다')}
+   a.mode='climb';a.mt=0;
+  }
+ }else if(a.mode==='climb'){tx=a.x;ty=56;tz=a.z;if(a.mt>2.5){a.mode='circle';a.mt=0}}
+ else{tx=EC_X+Math.cos(a.ph)*46;tz=EC_Z+Math.sin(a.ph)*46;ty=50+Math.sin(a.ph*2)*3}
+ const dx=tx-a.x,dy=ty-a.y,dz=tz-a.z,d=Math.hypot(dx,dy,dz)||1,st=Math.min(d,sp*dt);
+ a.x+=dx/d*st;a.y+=dy/d*st;a.z+=dz/d*st;
+ a.x=clamp(a.x,EX0+6,EX1-6);a.z=clamp(a.z,EZ0+6,EZ1-6);a.y=clamp(a.y,14,58);
+ if(Math.hypot(dx,dz)>.3){let dyw=Math.atan2(-dx,-dz)-a.yaw;dyw=Math.atan2(Math.sin(dyw),Math.cos(dyw));a.yaw+=dyw*Math.min(1,dt*4)}
+ a.spd=sp*.35;
+}
 let altMobT=3;
 function altMobSpawn(dt){
  if(state!=='play'||P.dead)return;const dm=curDim();if(dm<2)return;
@@ -4963,9 +5054,10 @@ function mobDrop(a){
  if(t==='pig'||t==='cow')l=[FOOD_RAW,FOOD_RAW];else if(t==='sheep'||t==='chicken')l=t==='sheep'?[FOOD_RAW,16]:[FOOD_RAW];
  else if(t==='zombie'&&Math.random()<.35){const bn=findBlock('뼈');if(bn>0)l=[bn]}
  if(t==='blaze'&&Math.random()<.7)l.push(W_BROD);if(t==='enderman'&&Math.random()<.7)l.push(W_PEARL);if(t==='cow')l.push(W_LEATHER);if(t==='chicken')l.push(W_FEATHER);if(t==='zombie'){const r=Math.random();if(r<.08)l.push(W_CARROT);else if(r<.16)l.push(W_POTATO);else if(r<.18)l.push(W_ING_I)}
- for(const b of l)dropOut(b,a.x,a.y+.6,a.z);
+ if(t==='dragon'){l=[W_PEARL,W_PEARL,W_PEARL,W_PEARL,W_EYE,W_EYE];chatAdd('','🐉 엔더 드래곤을 물리쳤습니다!','sys')}
+for(const b of l)dropOut(b,a.x,a.y+.6,a.z);
 }
-function armorFactor(){let r=0;for(const b of ARM){if(!b)continue;const n=DEF[b].name;r+=n.startsWith('네더라이트')?.11:n.startsWith('다이아몬드')?.09:.06}r+=armN('보호')*.03;return 1-Math.min(.6,r)}
+function armorFactor(){let r=0;for(const b of ARM){if(!b||DEF[b].elytra)continue;const n=DEF[b].name;r+=n.startsWith('네더라이트')?.11:n.startsWith('다이아몬드')?.09:.06}r+=armN('보호')*.03;return 1-Math.min(.6,r)}
 (function(){
  if(!SVMODE)return;
  const st=document.createElement('style');
