@@ -1145,6 +1145,7 @@ function washAway(x,y,z,b){ // 물에 쓸려 나감 (모든 접속자가 같은 
  spawnDrop(dropItemOf(b),x+.5,y+.35,z+.5,{id:'w'+x+'_'+y+'_'+z+'_'+b,vy:1.5});
 }
 
+let ATLAS_PIX=null; // 타일 아틀라스 원본 픽셀(RGBA) — 브라우저가 캔버스 읽기를 막아도 손에 든 아이템·갑옷 색이 정상으로 나오도록 보관
 const atlas=document.createElement('canvas');atlas.width=256;atlas.height=1024;
 (function drawAtlas(){
  const g=atlas.getContext('2d'),img=g.createImageData(256,1024),D=img.data;
@@ -1251,8 +1252,13 @@ const atlas=document.createElement('canvas');atlas.width=256;atlas.height=1024;
   case 'g':return (x,y)=>(x%8===0||y%8===0)?dk:null;
   default:return null}};
  XTILES.forEach((d,i)=>{const c=d.c;tile(80+i,c,d.v,d.fn?(x,y)=>d.fn(x,y,c):patFn(d.p,c))});
- g.putImageData(img,0,0);
+ g.putImageData(img,0,0);ATLAS_PIX=D;
 })();
+function atlasTile(t){
+ const bx=(t%16)*16,by=((t/16)|0)*16;
+ if(ATLAS_PIX){const out=new Uint8ClampedArray(1024);for(let y=0;y<16;y++){const o=((by+y)*256+bx)*4;out.set(ATLAS_PIX.subarray(o,o+64),y*64)}return out}
+ return atlas.getContext('2d').getImageData(bx,by,16,16).data;
+}
 const tileUV=t=>{const e=.0006,s=1/16,s2=1/64,u=(t%16)*s,v=((t/16)|0)*s2;return [u+e,v+e,u+s-e,v+s2-e]};
 
 /* ===================== 월드 데이터 / 편집 기록 ===================== */
@@ -2105,7 +2111,7 @@ function pushOutOfDoor(){ // 문을 여닫아 판자가 몸을 덮으면, 위로
  }
 }
 let lastSpace=0,SPDM=1; // SPDM: /speed 배율
-const myPose=()=>P.sit?(P.sit.t==='bed'?2:1):0; // 0 서기 · 1 앉기 · 2 눕기
+const myPose=()=>P.sit?(P.sit.t==='bed'?2:1):(P.gl?3:0); // 0 서기 · 1 앉기 · 2 눕기
 /* ---- 모션(이모트): 누구나 B 키 메뉴 또는 /모션 명령으로 사용. 움직이면 풀림. 'st' 메시지의 em 으로 다른 접속자에게 공유 ---- */
 const EMO_LIST=[
  {id:1,n:'손 흔들기',c:['wave','손흔들기','인사'],ic:'👋'},
@@ -2160,7 +2166,7 @@ function stepPlayer(dt,mv){ // mv: {f,s,jump,down,sprint}
  P.vx+=(tx-P.vx)*ac;P.vz+=(tz-P.vz)*ac;
  if(P.fly){const ty=((mv.jump?1:0)-(mv.down?1:0))*(mv.sprint?14:8);P.vy+=(ty-P.vy)*Math.min(1,dt*10)}
  else if(onLad){P.vy=mv.jump?3.6:(mv.down?-4:0)}
- else if(gl){const f=fwdOf(cam.yaw,cam.pitch),lt=Math.min(1,dt*2.5);P.vx+=(f[0]*16-P.vx)*lt;P.vz+=(f[2]*16-P.vz)*lt;P.vy+=((f[1]*14-1.4)-P.vy)*Math.min(1,dt*3)}
+ else if(gl){const f=fwdOf(cam.yaw,cam.pitch),lt=Math.min(1,dt*2.5),V=P.fwT>0?34:16;P.fwT=Math.max(0,(P.fwT||0)-dt);P.vx+=(f[0]*V-P.vx)*lt;P.vz+=(f[2]*V-P.vz)*lt;P.vy+=((f[1]*V*.8-1.4)-P.vy)*Math.min(1,dt*3)}
  else if(P.inWater){P.vy-=9*dt;P.vy*=Math.pow(.15,dt);if(mv.jump)P.vy=Math.min(P.vy+30*dt,3.6)}
  else{P.vy-=28*dt;if(P.vy<-40)P.vy=-40;if(mv.jump&&P.ground){P.vy=8.6*armJump();P.ground=false}}
  const wasG=P.ground;P.ground=false;
@@ -2961,7 +2967,7 @@ function peerSend(p,m,rel){
  try{ch.send(JSON.stringify(m))}catch(e){}
 }
 function netBroadcast(m,rel){for(const p of peers.values())if(p.open)peerSend(p,m,rel)}
-const GEAR_VER=2; // 장비(갑옷·든 아이템) 표시 버전
+const GEAR_VER=3; // 장비(갑옷·든 아이템) 표시 버전
 function peerOpen(p){
  p.open=true;p.rx=mono();net.retry[p.id]=0;
  for(const ms of [400,1500,3500])setTimeout(()=>{if(peers.get(p.id)===p&&p.open)peerSend(p,{k:'ck',a:Date.now()},false)},ms);
@@ -3000,7 +3006,7 @@ function peerMsg(p,s){
  switch(m.k){
   case 'st':
    if(fin(m.x)&&fin(m.y)&&fin(m.z)&&fin(m.r)&&fin(m.p)){
-    p.tx=clamp(m.x,0,WORLD);p.ty=clamp(m.y,-10,WH+50);p.tz=clamp(m.z,0,WORLD);p.tyaw=m.r;p.tpitch=clamp(m.p,-1.6,1.6);p.held=(m.b|0)>0&&(m.b|0)<=NB?m.b|0:0;p.sneak=!!m.sn;p.ar=[0,1,2,3].map(i=>{const b=Array.isArray(m.ar)?m.ar[i]|0:0;return b>0&&b<=NB&&DEF[b].armor===i?b:0});p.pose=(m.po===1||m.po===2)?m.po:0;p.bf=(m.bf|0)&3;{const em=(m.em|0)>=1&&(m.em|0)<=EMO_N?m.em|0:0;if(em!==p.em){p.em=em;p.emT=tNow()}}
+    p.tx=clamp(m.x,0,WORLD);p.ty=clamp(m.y,-10,WH+50);p.tz=clamp(m.z,0,WORLD);p.tyaw=m.r;p.tpitch=clamp(m.p,-1.6,1.6);p.held=(m.b|0)>0&&(m.b|0)<=NB?m.b|0:0;p.sneak=!!m.sn;p.ar=[0,1,2,3].map(i=>{const b=Array.isArray(m.ar)?m.ar[i]|0:0;return b>0&&b<=NB&&DEF[b].armor===i?b:0});p.pose=(m.po===1||m.po===2||m.po===3)?m.po:0;p.bf=(m.bf|0)&3;{const em=(m.em|0)>=1&&(m.em|0)<=EMO_N?m.em|0:0;if(em!==p.em){p.em=em;p.emT=tNow()}}
     if(!p.has){p.rx_=p.tx;p.ry=p.ty;p.rz=p.tz;p.yaw=p.tyaw;p.pitch=p.tpitch;p.has=true}
    }break;
   case 'hi':p.name=cleanName(m.n)||'PLAYER';seenNames.add(String(p.name).toLowerCase());p.mt=fin(m.mt)?m.mt:0;
@@ -3819,7 +3825,7 @@ function mapBlockColor(b){
  if(b===B_WATER)c=[40,100,200];
  else{
   const df=DEF[b],t=typeof df.top==='number'?df.top:(typeof df.side==='number'?df.side:0);
-  const d=atlas.getContext('2d').getImageData((t%16)*16,((t/16)|0)*16,16,16).data;
+  const d=atlasTile(t);
   let r=0,g=0,bb=0,n=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>0){r+=d[i];g+=d[i+1];bb+=d[i+2];n++}
   c=n?[r/n,g/n,bb/n]:[128,128,128];
  }
@@ -4565,7 +4571,7 @@ let heldMesh=null;
 const heldPix=new Map(); // 타일 번호 → 불투명 도트 목록
 function tilePix(t){
  let a=heldPix.get(t);if(a)return a;
- const d=atlas.getContext('2d').getImageData((t%16)*16,((t/16)|0)*16,16,16).data;
+ const d=atlasTile(t);
  a=new Uint8Array(256);for(let i=0;i<256;i++)a[i]=d[i*4+3]>20?1:0;
  heldPix.set(t,a);return a;
 }
@@ -4626,7 +4632,8 @@ function skinPlayer(p,sw,ox,oy,oz){
  SKU.c=1;SKU.s=0;
  if(pose===1){a1=a2=-1.45;a3=a4=-.4;oy-=.55} // 앉기: 다리를 앞으로, 엉덩이를 자리 높이로 낮춤
  else if(pose===2){const bf=(p.bf|0)&3;a1=a2=a3=a4=0;pit=0;yw=Math.atan2(-DX[bf],-DZ[bf]);SKT.c=0;SKT.s=-1;ox-=.9*DX[bf];oz-=.9*DZ[bf];oy+=.115} // 눕기: 침대 머리 방향으로 뒤로 누움
- else if(em){
+ else if(pose===3){a1=a2=.3;a3=a4=-1.57;r3=-.25;r4=.25;lean=1.2}
+  else if(em){
   a1=a2=a3=a4=0;
   switch(em){
    case 1:r4=2.35+Math.sin(et*10)*.35;break; // 손 흔들기
@@ -4691,10 +4698,11 @@ function skinPlayer(p,sw,ox,oy,oz){
   heldDraw(p.held,-ax,a3,e3,r3,yw,ox,oy,oz);
   SKU.c=1;SKU.s=0;
  }
- const ar=p.ar;if(!ar||!ar.some(Boolean))return;
+ const ar=p.ar;if(ar&&ar[1]&&DEF[ar[1]]&&DEF[ar[1]].elytra)elytraWings(ox,oy,oz,yw,pose);
+if(!ar||!ar.some(Boolean))return;
  B.nf=0;SKT.c=pose===2||em===7?0:1;SKT.s=pose===2||em===7?-1:0;if(lean){SKU.c=Math.cos(lean);SKU.s=Math.sin(lean)}
  if(ar[2]||ar[3]){limb(-2,6,2,a1,k1,0,16,4,.45);limb(2,6,2,a2,k2,16,48,4,.45)}
- if(ar[1]){bx(0,18,0,4,6,2,24,0,16,16,8,12,4,.55,0,1);limb(-ax,18,ah,a3,e3,40,16,aw,.5,r3,1);limb(ax,18,ah,a4,e4,32,48,aw,.5,r4,1)}
+ if(ar[1]&&!(DEF[ar[1]]&&DEF[ar[1]].elytra)){bx(0,18,0,4,6,2,24,0,16,16,8,12,4,.55,0,1);limb(-ax,18,ah,a3,e3,40,16,aw,.5,r3,1);limb(ax,18,ah,a4,e4,32,48,aw,.5,r4,1)}
  if(ar[0])bx(0,28,0,4,4,4,24,pit,0,0,8,8,8,.85,0,1);
  SKU.c=1;SKU.s=0;SKT.c=1;SKT.s=0;
  skinMesh=updDyn(skinMesh,B.v,B.nf*4,B.i,B.nf*6);
@@ -4702,6 +4710,36 @@ function skinPlayer(p,sw,ox,oy,oz){
 }
 
 /* ===================== 다른 플레이어 그리기 ===================== */
+function elytraWings(ox,oy,oz,yw,pose){ // 등 뒤 흰색 날개 (활강 중에는 펼침)
+ if(eb.nf>eb.cap-20)return;
+ const g=pose===3,s0=eb.nf,col=[.9,.92,.98];
+ const sx=g?.55:.16,sy=g?1.3:1.2,sz=g?-.3:-.18,hx=g?.5:.12,hy=g?.12:.42,hz=g?.22:.1;
+ for(const sg of [-1,1])pushBox(sg*sx,sy,sz,hx,hy,hz,yw,0,sy,sz,0,col,eb);
+ for(let k=s0*4;k<eb.nf*4;k++){const o=k*SF;eb.v[o]+=ox;eb.v[o+1]+=oy;eb.v[o+2]+=oz}
+}
+const fwParts=[];
+function fwBurst(){ // 폭죽: 사방으로 튀는 색색의 파편 60개 (1.2초)
+ const cols=[[1,.3,.3],[1,.9,.2],[.3,.8,1],[.9,.4,1],[1,1,1]];
+ for(let i=0;i<60;i++){const u=Math.random()*6.283,v=Math.random()*3.1416,sp=6+Math.random()*6;
+  fwParts.push({x:P.x,y:P.y+1.2,z:P.z,vx:Math.sin(v)*Math.cos(u)*sp,vy:Math.cos(v)*sp,vz:Math.sin(v)*Math.sin(u)*sp,t:1.2,c:cols[i%cols.length]})}
+}
+function fwUpdate(dt){
+ for(let i=fwParts.length-1;i>=0;i--){const q=fwParts[i];q.t-=dt;if(q.t<=0){fwParts.splice(i,1);continue}
+  q.vy-=9*dt;q.vx*=Math.pow(.2,dt);q.vy*=Math.pow(.3,dt);q.vz*=Math.pow(.2,dt);q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt}
+}
+function fwDraw(){
+ for(const q of fwParts){
+  if(eb.nf>eb.cap-20)break;
+  const s0=eb.nf;pushBox(0,0,0,.07,.07,.07,0,0,0,0,0,q.c,eb);
+  const dx=q.x-rc.x,dy=q.y-rc.y,dz=q.z-rc.z;
+  for(let k=s0*4;k<eb.nf*4;k++){const o=k*SF;eb.v[o]+=dx;eb.v[o+1]+=dy;eb.v[o+2]+=dz}
+ }
+}
+function fwFlash(){
+ let e=$('fwFlash');
+ if(!e){e=document.createElement('div');e.id='fwFlash';e.style.cssText='position:fixed;inset:0;z-index:4;pointer-events:none;background:radial-gradient(transparent 25%,rgba(255,240,190,.55) 75%);opacity:0;transition:opacity .2s';document.body.appendChild(e)}
+ e.style.opacity=.9;setTimeout(()=>{e.style.opacity=0},160);
+}
 const eb={v:new Float32Array(2600*4*SF),i:new Uint32Array(2600*6),nf:0,cap:2600};
 const white=tileUV(T.white);
 function pushBox(cx,cy,cz,hx,hy,hz,yaw,px,py,pz,swing,col,B){
@@ -4736,7 +4774,7 @@ if(view3&&state==='play'){ // 3인칭: 내 캐릭터도 그린다
   skinPlayer({ar:ARM,held:hotbar[P.sel],walk:P.walk,spd:Math.hypot(P.vx,P.vz),sneak:P.sneak,yaw:cam.yaw,pitch:cam.pitch,skinTex:SKIN.tex||null,slim:SKIN.slim,pose:myPose(),bf:P.sit?P.sit.f:0,em:EMO.id,emT:EMO.t},Math.sin(P.walk*2.2)*Math.min(1,spd/3)*.8,P.x-rc.x,P.y-(P.sneak?.15:0)-rc.y,P.z-rc.z);
  }
  gl.bindTexture(gl.TEXTURE_2D,tex);
- drawAnimals(dt);drawDrops();if(!eb.nf)return;
+ fwDraw();drawAnimals(dt);drawDrops();if(!eb.nf)return;
  entMesh=updDyn(entMesh,eb.v,eb.nf*4,eb.i,eb.nf*6);
  gl.uniform3f(U.off,0,0,0);gl.bindVertexArray(entMesh.vao);gl.drawElements(gl.TRIANGLES,entMesh.n,gl.UNSIGNED_INT,0);
 }
@@ -4861,6 +4899,7 @@ function natSpawn(dt){
 function animalTick(dt){
  dragonDedupe();
  endermanGaze(dt);
+ fwUpdate(dt);
  if(!inAlt(P.x,P.z)){natSpawn(dt);if(SVMODE)mobSpawn(dt)}else if(SVMODE)altMobSpawn(dt)
  for(const a of [...animals.values()]){
   if(!a.own)continue;
@@ -4984,21 +5023,9 @@ function useBucket(d){
 }
 function fireworkUse(){
  if(!P.gl)return toast('겉날개를 입고 공중에서 점프로 활강한 뒤 쓰세요',2200);
- const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*26;P.vy=f[1]*26;P.vz=f[2]*26;P.ground=false;
- decSel();renderHotbar();saveInv();sfx(.25,700);toast('🎆 펑!',900);
-}
-function shLocate(){
- if(curDim()!==0)return toast('유적 찾기는 지상에서만 할 수 있어요',2000);
- let best=null,bd=1e18;
- for(const [x,z] of shList()){const q=Math.hypot(x-P.x,z-P.z);if(q<bd){bd=q;best=[x,z]}}
- if(!best)return toast('근처에 유적이 없습니다',2000);
- if(SVMODE){decSel();renderHotbar();saveInv()}
- const ang=Math.atan2(best[0]-P.x,-(best[1]-P.z));
- const dir=['북','북동','동','남동','남','남서','서','북서'][(Math.round(ang/(Math.PI/4))+8)%8];
- const dist=Math.round(bd);
- sfx(.15,700);
- const msg=bd<60?'🔍 유적이 아주 가까이 있습니다! ('+dist+'m)':'🔍 가장 가까운 유적: '+dir+'쪽 '+dist+'m';
- toast(msg,5000);
+ const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*38;P.vy=f[1]*38;P.vz=f[2]*38;P.fwT=2;P.ground=false;
+ fwBurst();fwFlash();sfx(.3,500);setTimeout(()=>sfx(.25,900),120);
+ decSel();renderHotbar();saveInv();
 }
 let endEyeN=0;
 function endEyeThrow(){ // 엔드 탈출구(중앙 포탈)에 엔더의 눈을 던짐 · 4개면 엔드 드래곤 부활
@@ -6730,7 +6757,7 @@ const SPLASHES=[
 '외부 라이브러리 없음!','픽셀이 곧 예술이다','네모난 세상','블록 하나하나가 소중해요','부수고 쌓고 반복!',
 '오늘은 뭘 지어볼까?','대저택 짓기 도전!','지하 벙커 만들기','하늘 위 집 짓기','다리를 놓아 건너요',
 '피라미드는 사암으로','성벽은 석재 벽돌로','정원은 잔디로','분수는 물 블록으로','등대는 발광석으로',
-'버그가 아니라 기능입니다','가끔 렉도 낭만','이 문구는 랜덤입니다','150개 중 하나!','타이노블레이드는 죽지 않는다.'
+'버그가 아니라 기능입니다','가끔 렉도 낭만','이 문구는 랜덤입니다','151개 중 하나!','다시 접속하면 다른 문구가 나와요','타노블레이드는 죽지 않는다.'
 ];
 let _splashLast=-1;
 function fitSplash(){const e=$('splash');if(!e)return;e.style.fontSize='20px';const max=320;if(e.scrollWidth>max)e.style.fontSize=Math.max(11,Math.floor(20*max/e.scrollWidth))+'px'}
