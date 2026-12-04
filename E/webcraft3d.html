@@ -4997,6 +4997,17 @@ function shLocate(){
  const msg=bd<60?'🔍 유적이 아주 가까이 있습니다! ('+dist+'m)':'🔍 가장 가까운 유적: '+dir+'쪽 '+dist+'m';
  toast(msg,5000);
 }
+let endEyeN=0;
+function endEyeThrow(){ // 엔드 탈출구(중앙 포탈)에 엔더의 눈을 던짐 · 4개면 엔드 드래곤 부활
+ if(SVMODE){decSel();renderHotbar();saveInv()}
+ sfx(.15,260);
+ endEyeN++;
+ if(endEyeN<4){toast('엔더의 눈 '+endEyeN+'/4 · 4개를 던지면 엔드 드래곤이 부활합니다',2200);return}
+ endEyeN=0;
+ if(animalsHaveDragon())return toast('엔드 드래곤이 이미 살아 있습니다',2000);
+ dragonSpawn();
+}
+function animalsHaveDragon(){for(const a of animals.values())if(a.type==='dragon')return true;return false}
 function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르기는 무시)
  if(rep)return;if(b===W_FIREW){fireworkUse();return}const d=DEF[b];
  if(d.bucket){useBucket(d);return}
@@ -5006,7 +5017,8 @@ function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르�
   if(tryPortal(qx,qy,qz,15,W_PORTAL)){sfx(.2,300);toast('✨ 천국 포탈이 열렸습니다',2200)}
   else if(tryPortal(qx,qy,qz,27,W_NETHPORTAL)){sfx(.2,300);toast('🔥 네더 포탈이 열렸습니다',2200)}
   else toast('발광석 틀 = 천국 · 흑요석 틀 = 네더 (안쪽 2×3 이상 비워 두고 안쪽에 불을 붙이세요)',3000);return}
- if(b===W_EYE){if(!h||h.b!==W_EFRAME){shLocate();return}
+ if(b===W_EYE){if(h&&h.b===W_ENDPORTAL&&curDim()===3){endEyeThrow();return}
+   if(!h||h.b!==W_EFRAME){shLocate();return}
   localEdit(h.x,h.y,h.z,W_EFRAME_E);if(SVMODE){decSel();renderHotbar();saveInv()}sfx(.15,260);
   if(tryEndPortal(h.x,h.y,h.z)){sfx(.2,200);toast('🌌 엔드 포탈이 열렸습니다!',2600)}else toast('엔더의 눈이 틀에 끼워졌습니다 (틀 12개를 5×5 고리로 모두 채우세요)',2600);return}
  if(d.egg){
