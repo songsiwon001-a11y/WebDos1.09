@@ -1473,7 +1473,43 @@ function endCol(d,wx,wz,i0,ems){
  }
  return mx;
 }
+/* ---- 유적(요새): 지하 석재 벽돌 방 + 엔드 포탈 틀 12개(5×5 고리) · 최대 128개 · 입구는 사다리 세로 통로 ---- */
+const SH_FY=14;
+let SH_LIST=null,SH_BRICK=0,SH_LADDER=0;
+function shList(){
+ if(SH_LIST)return SH_LIST;
+ SH_LIST=[];
+ for(let i=0;i<128;i++){
+  const ring=Math.floor(i/8),a=((i%8)+(ring%2)*.5)*Math.PI/4+(hash2(i,7,SEED+601)-.5)*.3;
+  const r=340+ring*120+hash2(i,3,SEED+602)*50;
+  const x=Math.round(5000+Math.cos(a)*r),z=Math.round(5000+Math.sin(a)*r);
+  if(x<12||z<12||x>=WORLD-12||z>=WORLD-12)continue;
+  if(terrainH(x,z)<SEA+5)continue; // 바다·해안은 건너뜀 (그래서 최대 128개)
+  SH_LIST.push([x,z]);
+ }
+ SH_BRICK=BIDs('석재 벽돌');
+ SH_LADDER=DEF.findIndex(q=>q&&q.name==='사다리');
+ return SH_LIST;
+}
+function shCol(d,wx,wz,i0,h){
+ for(const [sx,sz] of shList()){
+  const dx=wx-sx,dz=wz-sz,ax=Math.abs(dx),az=Math.abs(dz);
+  if(ax>6||az>6)continue;
+  const set=(y,b)=>{if(y>=1&&y<WH)d[(y*CH)*CH+i0]=b};
+  const FY=SH_FY;
+  if(ax===6||az===6){for(let y=FY;y<=FY+6;y++)set(y,SH_BRICK)}
+  else{
+   set(FY,SH_BRICK);for(let y=FY+1;y<=FY+5;y++)set(y,0);set(FY+6,SH_BRICK);
+   if((ax===2&&az<=1)||(az===2&&ax<=1))set(FY+1,W_EFRAME); // 포탈 틀 12개
+   if(ax===4&&az===4&&!(dx===-4&&dz===-4))set(FY+5,15); // 발광석 조명
+  }
+  if(dx===-4&&dz===-4&&SH_LADDER>0){ // 입구: 지표까지 이어지는 사다리 통로
+   for(let y=FY+1;y<=Math.max(FY+6,h+1);y++)set(y,SH_LADDER);
+  }
+ }
+}
 function genChunk(cx,cz){
+ shList();
  const d=new Uint16Array(CH*WH*CH);let maxY=0;const ems=new Set(),H=new Int16Array(CH*CH),LIM=new Int16Array(CH*CH);
  for(let z=0;z<CH;z++)for(let x=0;x<CH;x++){
   const wx=cx*CH+x,wz=cz*CH+z,h=terrainH(wx,wz),czn=CZ,beach=h<=SEA+1,i0=z*CH+x;
@@ -1494,6 +1530,7 @@ function genChunk(cx,cz){
   d[(y*CH)*CH+i0]=b;
   }
   for(let y=h+1;y<=SEA;y++)d[(y*CH)*CH+i0]=B_WATER;
+  shCol(d,wx,wz,i0,h);
   maxY=Math.max(maxY,h,h<SEA?SEA:0);
  }
  carveCaves(d,cx,cz,H,LIM);fillLakes(d,H);decorCaves(d,H,ems,cx,cz);
@@ -4947,6 +4984,19 @@ function fireworkUse(){
  const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*26;P.vy=f[1]*26;P.vz=f[2]*26;P.ground=false;
  decSel();renderHotbar();saveInv();sfx(.25,700);toast('🎆 펑!',900);
 }
+function shLocate(){
+ if(curDim()!==0)return toast('유적 찾기는 지상에서만 할 수 있어요',2000);
+ let best=null,bd=1e18;
+ for(const [x,z] of shList()){const q=Math.hypot(x-P.x,z-P.z);if(q<bd){bd=q;best=[x,z]}}
+ if(!best)return toast('근처에 유적이 없습니다',2000);
+ if(SVMODE){decSel();renderHotbar();saveInv()}
+ const ang=Math.atan2(best[0]-P.x,-(best[1]-P.z));
+ const dir=['북','북동','동','남동','남','남서','서','북서'][(Math.round(ang/(Math.PI/4))+8)%8];
+ const dist=Math.round(bd);
+ sfx(.15,700);
+ const msg=bd<60?'🔍 유적이 아주 가까이 있습니다! ('+dist+'m)':'🔍 가장 가까운 유적: '+dir+'쪽 '+dist+'m';
+ toast(msg,5000);
+}
 function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르기는 무시)
  if(rep)return;if(b===W_FIREW){fireworkUse();return}const d=DEF[b];
  if(d.bucket){useBucket(d);return}
@@ -4956,7 +5006,7 @@ function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르�
   if(tryPortal(qx,qy,qz,15,W_PORTAL)){sfx(.2,300);toast('✨ 천국 포탈이 열렸습니다',2200)}
   else if(tryPortal(qx,qy,qz,27,W_NETHPORTAL)){sfx(.2,300);toast('🔥 네더 포탈이 열렸습니다',2200)}
   else toast('발광석 틀 = 천국 · 흑요석 틀 = 네더 (안쪽 2×3 이상 비워 두고 안쪽에 불을 붙이세요)',3000);return}
- if(b===W_EYE){if(!h||h.b!==W_EFRAME)return toast('엔드 포탈 틀을 바라보고 엔더의 눈을 사용하세요',2000);
+ if(b===W_EYE){if(!h||h.b!==W_EFRAME){shLocate();return}
   localEdit(h.x,h.y,h.z,W_EFRAME_E);if(SVMODE){decSel();renderHotbar();saveInv()}sfx(.15,260);
   if(tryEndPortal(h.x,h.y,h.z)){sfx(.2,200);toast('🌌 엔드 포탈이 열렸습니다!',2600)}else toast('엔더의 눈이 틀에 끼워졌습니다 (틀 12개를 5×5 고리로 모두 채우세요)',2600);return}
  if(d.egg){
@@ -5053,7 +5103,7 @@ function mobDrop(a){
  const t=a.type;let l=[];
  if(t==='pig'||t==='cow')l=[FOOD_RAW,FOOD_RAW];else if(t==='sheep'||t==='chicken')l=t==='sheep'?[FOOD_RAW,16]:[FOOD_RAW];
  else if(t==='zombie'&&Math.random()<.35){const bn=findBlock('뼈');if(bn>0)l=[bn]}
- if(t==='blaze'&&Math.random()<.7)l.push(W_BROD);if(t==='enderman'&&Math.random()<.7)l.push(W_PEARL);if(t==='cow')l.push(W_LEATHER);if(t==='chicken')l.push(W_FEATHER);if(t==='zombie'){const r=Math.random();if(r<.08)l.push(W_CARROT);else if(r<.16)l.push(W_POTATO);else if(r<.18)l.push(W_ING_I)}
+ if(t==='blaze'){if(Math.random()<.85)l.push(W_BPOW);if(Math.random()<.35)l.push(W_BROD)}if(t==='enderman'&&Math.random()<.85)l.push(W_PEARL);if(t==='cow')l.push(W_LEATHER);if(t==='chicken')l.push(W_FEATHER);if(t==='zombie'){const r=Math.random();if(r<.08)l.push(W_CARROT);else if(r<.16)l.push(W_POTATO);else if(r<.18)l.push(W_ING_I)}
  if(t==='dragon'){l=[W_PEARL,W_PEARL,W_PEARL,W_PEARL,W_EYE,W_EYE];chatAdd('','🐉 엔더 드래곤을 물리쳤습니다!','sys')}
 for(const b of l)dropOut(b,a.x,a.y+.6,a.z);
 }
