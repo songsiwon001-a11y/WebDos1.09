@@ -1323,7 +1323,14 @@ let ATLAS_HD=null;
  paint(T.clay,M.grain([160,166,178],.13));paint(T.terracotta,M.grain([154,94,68],.16));
  paint(T.quartzTop,(x,y)=>mix(M.grain([238,234,228],.05)(x,y),[200,192,184],1-Math.abs(vn(x,y,16,16,192)-.5)*14));
  paint(T.quartzSide,(x,y)=>mul(M.grain([236,232,226],.05)(x,y),y<5||y>58?(y%58<2?.86:.95):(x%16<2?.9:1)));
- paint(T.ironBlock,M.metal([218,218,222]));paint(T.goldBlock,M.metal([246,204,56]));paint(T.diamondBlock,M.gem([98,222,212]));
+ paint(T.ironBlock,M.metal([218,218,222]));paint(T.goldBlock,M.metal([246,204,56]));paint(T.diamondBlock,(x,y)=>{const c=[98,222,212],e=Math.min(x,y,63-x,63-y);
+  if(e<3)return mul(c,x+y<63?1.22:.64);
+  const u=(x-31.5)/29,v=(y-31.5)/29,d=Math.abs(u)+Math.abs(v);
+  let f=d<.36?1.12:d<.72?1.0:.9;f+=(u+v<0?.07:-.08)*(d<.72?1:.6);
+  if(Math.abs(d-.36)<.035||Math.abs(d-.72)<.035)f=1.2;
+  if(Math.abs(Math.abs(u)-Math.abs(v))<.03&&d<.72)f=Math.max(f,1.14);
+  for(const [sx,sy] of [[22,19],[42,41]]){const q=Math.abs(x-sx)+Math.abs(y-sy);if(q<4)return mix(mul(c,f),[255,255,255],1-q/4)}
+  return mul(c,f)});
  paint(T.coalOre,M.ore(STONE,[40,40,44]));paint(T.ironOre,M.ore(STONE,[206,160,126]));paint(T.goldOre,M.ore(STONE,[244,204,52]));paint(T.diamondOre,M.ore(STONE,[84,226,220]));
  paint(T.netherrack,M.cobble([118,50,50],7,.62));
  const wc=[[236,236,236],[170,50,48],[222,120,40],[228,200,50],[70,150,50],[50,80,190],[130,60,170],[40,40,44]];wc.forEach((c,i)=>paint(T.wool+i,M.wool(c)));
@@ -1857,7 +1864,7 @@ void main(){vec4 t=texture(u_tex,v_uv);if(t.a<0.08)discard;
   float h0=dot(t.rgb,vec3(0.299,0.587,0.114));
   /* 1) 시차(깊이감): 어두운 부분은 안쪽으로 들어가 보이게 시선 방향으로 그림을 밀어 읽는다 */
   vec3 Vt=vec3(dot(V,TBN[0]),dot(V,TBN[1]),dot(V,N));
-  float pk=rel*step(0.99,t.a)*smoothstep(0.12,0.5,Vt.z)*0.06;
+  float pk=rel*step(0.99,t.a)*smoothstep(0.12,0.5,Vt.z)*0.03;
   if(pk>0.002){
    const int NS=10;float ld=1.0/float(NS);
    vec2 dl=Vt.xy/max(Vt.z,0.3)*pk*ld;
@@ -1887,7 +1894,7 @@ void main(){vec4 t=texture(u_tex,v_uv);if(t.a<0.08)discard;
    gy[k]=(h[(y+1)*4+x]-h[(y-1)*4+x])*0.5;
   }
   vec2 g=vec2(mix(mix(gx[0],gx[1],w2.x),mix(gx[2],gx[3],w2.x),w2.y),mix(mix(gy[0],gy[1],w2.x),mix(gy[2],gy[3],w2.x),w2.y));
-  vec2 sl=g*0.06*T;sl/=max(1.0,length(sl)/0.85);
+  vec2 sl=g*0.04*T;sl/=1.0+length(sl)*2.5;
   Nb=normalize(N-(TBN[0]*sl.x+TBN[1]*sl.y)*rel);
   /* 3) 틈 그늘: 주변보다 어두운(움푹한) 곳을 더 어둡게, 볼록한 곳은 살짝 밝게 */
   float hb=mix(mix(h[5],h[6],w2.x),mix(h[9],h[10],w2.x),w2.y);
@@ -1896,13 +1903,13 @@ void main(){vec4 t=texture(u_tex,v_uv);if(t.a<0.08)discard;
  }
 #endif
  float dN=max(dot(N,L),0.0),dB=max(dot(Nb,L),0.0);
- float direct=max(dN+(dB-dN)*1.8,0.0)*step(0.001,dN);
+ float direct=max(dN+(dB-dN)*1.4,0.0)*step(0.001,dN);
  float ambient=mix(0.24,0.58,clamp(u_light,0.0,1.0))*(1.0+0.35*(Nb.y-N.y));float sh=shadowPCF(v_world,N,L);
  float directional=ambient+direct*(0.20+0.34*u_light)*sh;
  vec3 wt=mix(vec3(1.0),vec3(1.0+.30*bl,1.0+.11*bl,1.0-.18*bl),(1.0-u_light)*(1.0-step(.999,bl)));
  vec3 c=t.rgb*v_col.rgb*wt*mix(directional,1.0,bl);float alpha=t.a;
- c*=1.0+clamp(cav*1.7,-0.28,0.28);
- if(specM>0.0){vec3 H=normalize(L+V);c+=vec3(1.0,0.96,0.86)*pow(max(dot(Nb,H),0.0),32.0)*step(0.001,dN)*sh*u_light*specM*0.16;}
+ c*=1.0+clamp(cav*1.0,-0.12,0.12);
+ if(specM>0.0){vec3 H=normalize(L+V);c+=vec3(1.0,0.96,0.86)*pow(max(dot(Nb,H),0.0),32.0)*step(0.001,dN)*sh*u_light*specM*0.10;}
  if(v_water>0.5){vec3 H=normalize(L+V);float fres=pow(1.0-max(dot(N,V),0.0),3.0);float sparkle=pow(max(dot(N,H),0.0),72.0)*(.35+.65*u_light);float ripple=sin(v_world.x*7.0+u_time*2.2)*sin(v_world.z*6.0-u_time*1.8);vec3 deep=vec3(.018,.19,.29),shallow=vec3(.055,.39,.48);c=mix(deep,shallow,clamp(.48+fres*.38+ripple*.045,0.0,1.0));c+=vec3(.48,.72,.78)*sparkle;c=mix(c,u_fog,.10);alpha=.76;}
  float fg=clamp((v_d-u_fd.x)/(u_fd.y-u_fd.x),0.0,1.0);c=mix(c,u_fog,fg);
  o=vec4(c,alpha);
