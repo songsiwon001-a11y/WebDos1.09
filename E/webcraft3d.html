@@ -34,7 +34,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:"Co
 #toast{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:8px 16px;border:1px solid #888;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center;max-width:90vw}
 #tab{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:rgba(0,0,0,.65);border:1px solid #777;padding:10px 16px;min-width:260px;display:none;font-size:14px;line-height:1.7}
 .ov{z-index:5;position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.55);text-align:center}
-#versionBadge{position:absolute;left:12px;bottom:10px;color:#9d9;font-size:12px;line-height:1.4;text-shadow:1px 1px 2px #000;pointer-events:none;z-index:7}
+#versionBadge{display:none;position:absolute;left:12px;bottom:10px;color:#9d9;font-size:12px;line-height:1.4;text-shadow:1px 1px 2px #000;pointer-events:none;z-index:7}
 .card{background:rgba(25,25,25,.94);border:2px solid #777;padding:22px 26px;width:min(460px,92vw);max-height:92vh;overflow:auto}
 h1{font-size:44px;letter-spacing:4px;color:#7ddc4a;text-shadow:3px 3px 0 #2a4a14;margin-bottom:4px}
 .sub{font-size:13px;color:#bbb;margin-bottom:16px;line-height:1.5}
@@ -2934,7 +2934,7 @@ function netListen(){
    const nm=cleanName(d.n)||'PLAYER',j=+d.j||0;
    if(ch.type==='modified'||(fs.loaded&&ch.type==='added')){
     // 접속하는 동안 새로 쓰인 문서 = 지금 살아있다는 뜻. 상대 PC 시계가 틀려도 '내가 받은 시각'으로 판단한다
-    net.lobby[id]={id,n:nm,j,seen:now,old:false};
+    net.lobby[id]={id,n:nm,j,seen:now,old:false,live:true};
    }else{
     // 처음 목록을 받을 때만 상대가 적은 시각을 참고. 시계가 틀린 사람도 최소 20초는 보이게 해서
     // 곧 오는 생존 신호(15초마다)로 확인한다. 신호가 없으면 유령이라 사라짐
@@ -3004,7 +3004,7 @@ function netTick(){
   if(!p&&peers.size<MAXP-1&&now>(net.retry[m.id]||0))startOffer(m.id);
  }
  for(const p of [...peers.values()]){
-  if(!p.open&&now-p.t0>(p.init&&!p.relay?9000:(p.relay?40000:20000))){if(p.init&&!p.relay){net.relayFor[p.id]=1;peerDown(p,'timeout');net.retry[p.id]=0;continue}if(!net.turnHint){net.turnHint=1;const ct=p.ct||{},cs='후보 host '+(ct.host||0)+' · srflx '+(ct.srflx||0)+' · relay '+(ct.relay||0);console.warn('[연결 실패]',p.id,cs);toast(myTurnOn()?(ct.relay?'친구와 연결하지 못했어요 — 중계 서버는 연결됐지만 상대 쪽 연결이 안 됐어요 (친구도 같은 주소로 접속했는지 확인) · '+cs:'친구와 연결하지 못했어요 — 중계 서버 계정을 받지 못했어요 (앱 이름/키 확인) · '+cs):'다른 인터넷의 친구와 연결하지 못했어요 — 공개 중계 서버가 닫혀 있어요. 파일 위쪽의 METERED_APP / METERED_KEY 에 무료 계정을 넣어 주세요 · '+cs,10000)}peerDown(p,'timeout')}
+  if(!p.open&&now-p.t0>(p.init&&!p.relay?9000:(p.relay?40000:20000))){if(p.init&&!p.relay){net.relayFor[p.id]=1;peerDown(p,'timeout');net.retry[p.id]=0;continue}if(!net.turnHint&&net.fsOk&&net.lobby[p.id]&&net.lobby[p.id].live){net.turnHint=1;const ct=p.ct||{},cs='후보 host '+(ct.host||0)+' · srflx '+(ct.srflx||0)+' · relay '+(ct.relay||0);console.warn('[연결 실패]',p.id,cs);toast(!showInfo?'친구와 연결하지 못했어요':myTurnOn()?(ct.relay?'친구와 연결하지 못했어요 — 중계 서버는 연결됐지만 상대 쪽 연결이 안 됐어요 (친구도 같은 주소로 접속했는지 확인) · '+cs:'친구와 연결하지 못했어요 — 중계 서버 계정을 받지 못했어요 (앱 이름/키 확인) · '+cs):'다른 인터넷의 친구와 연결하지 못했어요 — 공개 중계 서버가 닫혀 있어요. 파일 위쪽의 METERED_APP / METERED_KEY 에 무료 계정을 넣어 주세요 · '+cs,10000)}peerDown(p,'timeout')}
   else if(p.open&&now-p.rx>20000)peerDown(p,'silent');
   else if(p.open&&!net.lobby[p.id]&&now-p.rx>6000&&net.fsOk&&!adm.some(v=>v.id===p.id))peerDown(p,'gone');
  }
@@ -3021,7 +3021,9 @@ addEventListener('pageshow',e=>{if(e.persisted)netResume()});
    · 1) Cloudflare 의 무료 TURN (접속할 때 임시 계정을 받아옴 — 실패하면 건너뜀)
    · 2) 공개 TURN 서버 (anyfirewall, OpenRelay)
    · 공개 서버라 속도·가용성이 보장되지는 않습니다 */
-const TURN_STATIC=[]; // 가입 없이 쓰던 공개 TURN(anyfirewall, openrelay)은 지금 대부분 닫혀서 제거함. 내 서버(MY_ICE)만 사용
+const TURN_STATIC=[ // 가입 없이 쓰는 공개 TURN 후보. 지금은 대부분 닫혀 있어서, 접속할 때 작동 시험(turnProbe)을 통과한 서버만 실제로 쓴다
+ {urls:['turn:freestun.net:3478','turn:freestun.net:5349'],username:'free',credential:'free'}
+]; // 가입 없이 쓰던 공개 TURN(anyfirewall, openrelay)은 지금 대부분 닫혀서 제거함. 내 서버(MY_ICE)만 사용
 /* ★★ 다른 아파트(다른 인터넷)에 사는 친구와 하려면 아래 두 칸을 채우세요 ★★
    위의 공개 중계 서버들은 지금 대부분 닫혀서, 같은 공유기(같은 아파트 망) 안에서만 연결되는 상태였어요.
    1) https://dashboard.metered.ca/signup 에서 무료 가입 (매달 20GB 무료) → 앱 이름 정하기 (예: myapp → myapp.metered.live)
@@ -3301,7 +3303,7 @@ function netDbg(){ // 연결 진단 (~ 키로 켜면 보임): 친구를 못 찾�
 }
 function updateStat(){
  const n=[...peers.values()].filter(p=>p.open).length;
- if(net.on&&net.admitted&&state==='play'&&!n&&!net.autoInfo&&Date.now()-net.j>25000&&Object.keys(net.lobby).length){net.autoInfo=1;if(!showInfo)toggleInfo()} // 친구가 보이는데 25초째 연결이 안 되면 진단 창을 자동으로 켬
+ if(net.on&&net.admitted&&state==='play'&&!n&&!net.autoInfo&&Date.now()-net.j>25000&&Object.keys(net.lobby).length){net.autoInfo=1} // 친구가 보이는데 25초째 연결이 안 되면 진단 창을 자동으로 켬
  const el=$('stat');
  if(!net.on){el.textContent='솔로 플레이'+csText();el.className='';return}
  el.style.whiteSpace='pre-wrap';el.textContent=`● 멀티 — 접속 ${n+1}명 / ${MAXP}명${net.synced||!peers.size?'':' (월드 불러오는 중…)'}`+csText()+netDbg();el.className=n?'ok':'';
@@ -4011,7 +4013,7 @@ window.addEventListener('pagehide',saveInv);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveInv()});
 /* ---- 왼쪽 위 정보(좌표/FPS/접속 상태): ~ 키로 켜고 끔 ---- */
 let showInfo=false;
-function toggleInfo(){showInfo=!showInfo;$('info').style.display=showInfo?'block':'none'}
+function toggleInfo(){showInfo=!showInfo;$('info').style.display=showInfo?'block':'none';$('versionBadge').style.display=showInfo?'block':'none'}
 /* ---- 전체 지도 ---- */
 const MAP_S=256,MAP_K=3,MAP_LV=[1,2,4,8,WORLD/MAP_S];
 let mapLv=1,mapBase=null,mapOx=0,mapOz=0,mapSc=2,mapBuilt=0,mapTimer=0,mapBuildLv=-1;
@@ -4129,7 +4131,7 @@ $('rd').oninput=e=>{RD=+e.target.value;$('rdv').textContent=RD;try{localStorage.
 $('bLeave').onclick=()=>{saveNow();csFlush();ui='';showOv('ovPause',false);leaveGame()};
 document.addEventListener('keydown',e=>{
  if(e.target&&((e.target.tagName==='INPUT'&&e.target.id!=='chatIn')||e.target.tagName==='TEXTAREA'))return;
- if(state!=='play'){return}
+ if(state!=='play'){if(e.code==='Backquote'){toggleInfo();e.preventDefault()}return}
  if(e.code==='Tab'){e.preventDefault();if(!ui)showTab(true);return}
  if(chatOpen)return;
  if(ui==='tpq'){if(e.code==='KeyY'||e.code==='Enter'){e.preventDefault();tpAnswer(true)}else if(e.code==='KeyN'||e.code==='Escape'){e.preventDefault();tpAnswer(false)}return}
