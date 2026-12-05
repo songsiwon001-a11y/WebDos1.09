@@ -1804,22 +1804,20 @@ const cv=$('gl');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
 if(!gl){document.body.innerHTML='<div style="padding:40px;font-size:18px">이 환경에서는 게임을 실행할 수 없습니다. 최신 크롬이나 사파리로 열어 주세요.</div>';throw new Error('no webgl2')}
 function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
-const prog=gl.createProgram();
-gl.attachShader(prog,sh(gl.VERTEX_SHADER,`#version 300 es
+const WC_VS=`#version 300 es
 layout(location=0) in vec3 a_pos;layout(location=1) in vec2 a_uv;layout(location=2) in vec4 a_col;
 uniform mat4 u_vp;uniform vec3 u_off;
 out vec2 v_uv;out vec4 v_col;out float v_d;out vec3 v_world;out float v_water;
 uniform float u_time;
 float waterWave(vec2 xz){return sin(xz.x*1.55+u_time*1.65)*0.035+sin(xz.y*1.18-u_time*1.22)*0.028+sin((xz.x+xz.y)*2.1+u_time*.82)*0.012;}
-void main(){vec3 p=a_pos+u_off;v_water=1.0-step(-0.5,a_col.a);if(v_water>0.5&&a_col.r>0.99)p.y+=waterWave(p.xz);gl_Position=u_vp*vec4(p,1.0);v_uv=a_uv;v_col=a_col;v_d=length(p);v_world=p;}`));
-gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,`#version 300 es
+void main(){vec3 p=a_pos+u_off;v_water=1.0-step(-0.5,a_col.a);if(v_water>0.5&&a_col.r>0.99)p.y+=waterWave(p.xz);gl_Position=u_vp*vec4(p,1.0);v_uv=a_uv;v_col=a_col;v_d=length(p);v_world=p;}`;
+const wcFS=relief=>`#version 300 es
+${relief?'#define WC_RELIEF 1':''}
 precision highp float;
 in vec2 v_uv;in vec4 v_col;in float v_d;in vec3 v_world;in float v_water;
 uniform sampler2D u_tex;uniform sampler2D u_shadow;uniform float u_light;uniform float u_time;uniform vec3 u_fog;uniform vec2 u_fd;
-uniform mat4 u_shadowVP;uniform float u_shadowOn;uniform vec3 u_sunDir;
+uniform mat4 u_shadowVP;uniform float u_shadowOn;uniform vec3 u_sunDir;uniform float u_relief;
 layout(location=0) out vec4 o;
-layout(location=1) out vec4 wc_linearDepth;
-layout(location=2) out vec4 wc_worldNormal;
 float shadowPCF(vec3 worldPos,vec3 N,vec3 L){
  if(u_shadowOn<0.5)return 1.0;vec4 q=u_shadowVP*vec4(worldPos,1.0);vec3 p=q.xyz/max(q.w,0.0001)*0.5+0.5;
  if(p.z>1.0||p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0)return 1.0;
@@ -1828,21 +1826,95 @@ float shadowPCF(vec3 worldPos,vec3 N,vec3 L){
  return mix(0.48,1.0,sum/9.0);
 }
 float waterHeight(vec2 xz){return sin(xz.x*1.55+u_time*1.65)*0.035+sin(xz.y*1.18-u_time*1.22)*0.028+sin((xz.x+xz.y)*2.1+u_time*.82)*0.012;}
+#ifdef WC_RELIEF
+/* ---- 텍스쳐 입체감: 그림의 밝기를 높낮이(높이맵)로 보고 요철·깊이감·틈 그늘을 만든다 ---- */
+float wcH(ivec2 t0,int Ti,ivec2 ip,float hc){
+ vec4 c=texelFetch(u_tex,clamp(ip,ivec2(0),ivec2(Ti-1))+t0,0);
+ return c.a<0.08?hc:dot(c.rgb,vec3(0.299,0.587,0.114));
+}
+mat3 wcFrame(vec3 N,vec3 p,vec2 uv){
+ vec3 dp1=dFdx(p),dp2=dFdy(p);vec2 du1=dFdx(uv),du2=dFdy(uv);
+ vec3 a=cross(dp2,N),b=cross(N,dp1);
+ vec3 T=a*du1.x+b*du2.x,B=a*du1.y+b*du2.y;
+ float m=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12));
+ return mat3(T*m,B*m,N);
+}
+#endif
 void main(){vec4 t=texture(u_tex,v_uv);if(t.a<0.08)discard;
- float bl=max(v_col.a,0.0);vec3 N=normalize(cross(dFdx(v_world),dFdy(v_world)));if(!gl_FrontFacing)N=-N;
+ float bl=max(v_col.a,0.0);vec3 N0=normalize(cross(dFdx(v_world),dFdy(v_world)));vec3 N=N0;if(!gl_FrontFacing)N=-N;
  if(v_water>0.5){vec2 q=v_world.xz;float e=.035;float hx=(waterHeight(q+vec2(e,0.0))-waterHeight(q-vec2(e,0.0)))/(2.0*e);float hz=(waterHeight(q+vec2(0.0,e))-waterHeight(q-vec2(0.0,e)))/(2.0*e);N=normalize(vec3(-hx,1.0,-hz));}
- vec3 L=normalize(u_sunDir);float direct=max(dot(N,L),0.0);
- float ambient=mix(0.24,0.58,clamp(u_light,0.0,1.0));float sh=shadowPCF(v_world,N,L);
+ vec3 L=normalize(u_sunDir);vec3 V=normalize(-v_world);
+ vec3 Nb=N;float cav=0.0,specM=0.0;
+#ifdef WC_RELIEF
+ mat3 TBN=wcFrame(N0,v_world,v_uv*vec2(16.0,64.0));
+ vec2 duvx=dFdx(v_uv),duvy=dFdy(v_uv);
+ float rel=(u_relief>0.5&&v_water<0.5)?1.0-smoothstep(22.0,56.0,v_d):0.0;
+ if(rel>0.01){
+  vec2 ts=vec2(textureSize(u_tex,0));
+  int Ti=int(ts.x/16.0+0.5);float T=float(Ti);
+  ivec2 t0=ivec2(floor(v_uv.x*16.0),floor(v_uv.y*64.0))*Ti;
+  vec2 lp=(v_uv*ts-vec2(t0))/T;
+  float h0=dot(t.rgb,vec3(0.299,0.587,0.114));
+  /* 1) 시차(깊이감): 어두운 부분은 안쪽으로 들어가 보이게 시선 방향으로 그림을 밀어 읽는다 */
+  vec3 Vt=vec3(dot(V,TBN[0]),dot(V,TBN[1]),dot(V,N));
+  float pk=rel*step(0.99,t.a)*smoothstep(0.12,0.5,Vt.z)*0.06;
+  if(pk>0.002){
+   const int NS=10;float ld=1.0/float(NS);
+   vec2 dl=Vt.xy/max(Vt.z,0.3)*pk*ld;
+   vec2 cu=lp,pu=lp;float cl=0.0,pl=0.0;
+   float dm=1.0-wcH(t0,Ti,ivec2(floor(cu*T)),h0),pd=dm;
+   for(int i=0;i<NS;i++){
+    if(cl>=dm)break;
+    pu=cu;pl=cl;pd=dm;
+    cu=clamp(cu-dl,vec2(0.002),vec2(0.998));
+    dm=1.0-wcH(t0,Ti,ivec2(floor(cu*T)),h0);
+    cl+=ld;
+   }
+   float a2=dm-cl,b2=pd-pl,den=a2-b2;
+   float w=abs(den)>1e-5?clamp(a2/den,0.0,1.0):0.0;
+   lp=mix(cu,pu,w);
+   t=textureGrad(u_tex,(vec2(t0)+lp*T)/ts,duvx,duvy);
+   h0=dot(t.rgb,vec3(0.299,0.587,0.114));
+  }
+  /* 2) 요철: 주변 4x4 칸의 높이로 경사를 구해 법선을 기울인다 (부드럽게 이어 붙임) */
+  vec2 f=lp*T-0.5;ivec2 i0=ivec2(floor(f));vec2 w2=fract(f);
+  float h[16];float sum=0.0;
+  for(int j=0;j<4;j++)for(int i=0;i<4;i++){float v=wcH(t0,Ti,i0+ivec2(i-1,j-1),h0);h[j*4+i]=v;sum+=v;}
+  float gx[4],gy[4];
+  for(int j=0;j<2;j++)for(int i=0;i<2;i++){
+   int x=i+1,y=j+1,k=j*2+i;
+   gx[k]=(h[y*4+x+1]-h[y*4+x-1])*0.5;
+   gy[k]=(h[(y+1)*4+x]-h[(y-1)*4+x])*0.5;
+  }
+  vec2 g=vec2(mix(mix(gx[0],gx[1],w2.x),mix(gx[2],gx[3],w2.x),w2.y),mix(mix(gy[0],gy[1],w2.x),mix(gy[2],gy[3],w2.x),w2.y));
+  vec2 sl=g*0.06*T;sl/=max(1.0,length(sl)/0.85);
+  Nb=normalize(N-(TBN[0]*sl.x+TBN[1]*sl.y)*rel);
+  /* 3) 틈 그늘: 주변보다 어두운(움푹한) 곳을 더 어둡게, 볼록한 곳은 살짝 밝게 */
+  float hb=mix(mix(h[5],h[6],w2.x),mix(h[9],h[10],w2.x),w2.y);
+  cav=(hb-sum/16.0)*rel;
+  specM=smoothstep(0.55,0.95,hb)*rel;
+ }
+#endif
+ float dN=max(dot(N,L),0.0),dB=max(dot(Nb,L),0.0);
+ float direct=max(dN+(dB-dN)*1.8,0.0)*step(0.001,dN);
+ float ambient=mix(0.24,0.58,clamp(u_light,0.0,1.0))*(1.0+0.35*(Nb.y-N.y));float sh=shadowPCF(v_world,N,L);
  float directional=ambient+direct*(0.20+0.34*u_light)*sh;
  vec3 wt=mix(vec3(1.0),vec3(1.0+.30*bl,1.0+.11*bl,1.0-.18*bl),(1.0-u_light)*(1.0-step(.999,bl)));
  vec3 c=t.rgb*v_col.rgb*wt*mix(directional,1.0,bl);float alpha=t.a;
- if(v_water>0.5){vec3 V=normalize(-v_world);vec3 H=normalize(L+V);float fres=pow(1.0-max(dot(N,V),0.0),3.0);float sparkle=pow(max(dot(N,H),0.0),72.0)*(.35+.65*u_light);float ripple=sin(v_world.x*7.0+u_time*2.2)*sin(v_world.z*6.0-u_time*1.8);vec3 deep=vec3(.018,.19,.29),shallow=vec3(.055,.39,.48);c=mix(deep,shallow,clamp(.48+fres*.38+ripple*.045,0.0,1.0));c+=vec3(.48,.72,.78)*sparkle;c=mix(c,u_fog,.10);alpha=.76;}
- float f=clamp((v_d-u_fd.x)/(u_fd.y-u_fd.x),0.0,1.0);c=mix(c,u_fog,f);
- o=vec4(c,alpha);wc_linearDepth=vec4(vec3(clamp(v_d/1200.0,0.0,1.0)),1.0);wc_worldNormal=vec4(N*0.5+0.5,1.0);
-}`));;
-gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog));
+ c*=1.0+clamp(cav*1.7,-0.28,0.28);
+ if(specM>0.0){vec3 H=normalize(L+V);c+=vec3(1.0,0.96,0.86)*pow(max(dot(Nb,H),0.0),32.0)*step(0.001,dN)*sh*u_light*specM*0.16;}
+ if(v_water>0.5){vec3 H=normalize(L+V);float fres=pow(1.0-max(dot(N,V),0.0),3.0);float sparkle=pow(max(dot(N,H),0.0),72.0)*(.35+.65*u_light);float ripple=sin(v_world.x*7.0+u_time*2.2)*sin(v_world.z*6.0-u_time*1.8);vec3 deep=vec3(.018,.19,.29),shallow=vec3(.055,.39,.48);c=mix(deep,shallow,clamp(.48+fres*.38+ripple*.045,0.0,1.0));c+=vec3(.48,.72,.78)*sparkle;c=mix(c,u_fog,.10);alpha=.76;}
+ float fg=clamp((v_d-u_fd.x)/(u_fd.y-u_fd.x),0.0,1.0);c=mix(c,u_fog,fg);
+ o=vec4(c,alpha);
+}`;
+let prog=null,WC_RELIEF_OK=false,WC_RELIEF_ERR='';
+for(const rl of [true,false]){
+ try{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,WC_VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,wcFS(rl)));gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));prog=p;WC_RELIEF_OK=rl;break}
+ catch(e){console.warn('main shader (relief='+rl+')',e);if(rl)WC_RELIEF_ERR=String(e&&e.message||e).split('\n').filter(Boolean).slice(0,4).join('\n');else throw e}
+}
 gl.useProgram(prog);
-const U={vp:gl.getUniformLocation(prog,'u_vp'),off:gl.getUniformLocation(prog,'u_off'),tex:gl.getUniformLocation(prog,'u_tex'),light:gl.getUniformLocation(prog,'u_light'),fog:gl.getUniformLocation(prog,'u_fog'),fd:gl.getUniformLocation(prog,'u_fd'),shadow:gl.getUniformLocation(prog,'u_shadow'),shadowVP:gl.getUniformLocation(prog,'u_shadowVP'),shadowOn:gl.getUniformLocation(prog,'u_shadowOn'),sunDir:gl.getUniformLocation(prog,'u_sunDir'),time:gl.getUniformLocation(prog,'u_time')};
+const U={vp:gl.getUniformLocation(prog,'u_vp'),off:gl.getUniformLocation(prog,'u_off'),tex:gl.getUniformLocation(prog,'u_tex'),light:gl.getUniformLocation(prog,'u_light'),fog:gl.getUniformLocation(prog,'u_fog'),fd:gl.getUniformLocation(prog,'u_fd'),shadow:gl.getUniformLocation(prog,'u_shadow'),shadowVP:gl.getUniformLocation(prog,'u_shadowVP'),shadowOn:gl.getUniformLocation(prog,'u_shadowOn'),sunDir:gl.getUniformLocation(prog,'u_sunDir'),time:gl.getUniformLocation(prog,'u_time'),relief:gl.getUniformLocation(prog,'u_relief')};
 const WC_SHADOW={size:1024,tex:null,fbo:null,prog:null,mat:new Float32Array(16),ready:false};
 function wcMul4(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let v=0;for(let k=0;k<4;k++)v+=a[k*4+r]*b[c*4+k];o[c*4+r]=v}return o}
 function wcShadowMatrix(){
@@ -1872,7 +1944,7 @@ function wcRenderShadows(vis){
  if(!SH.on||!WC_SHADOW.ready||wcSunDirection()[1]<0.08)return false;const cf=gl.isEnabled(gl.CULL_FACE);gl.bindFramebuffer(gl.FRAMEBUFFER,WC_SHADOW.fbo);gl.viewport(0,0,WC_SHADOW.size,WC_SHADOW.size);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
  WC_SHADOW.mat=wcShadowMatrix();gl.useProgram(WC_SHADOW.prog);gl.uniformMatrix4fv(gl.getUniformLocation(WC_SHADOW.prog,'u_lightVP'),false,WC_SHADOW.mat);const off=gl.getUniformLocation(WC_SHADOW.prog,'u_off');
  for(const c of vis){if(!c.m||!c.m.s)continue;gl.uniform3f(off,c.cx*CH-rc.x,-rc.y,c.cz*CH-rc.z);gl.bindVertexArray(c.m.s.vao);gl.drawElements(gl.TRIANGLES,c.m.s.n,gl.UNSIGNED_INT,0)}
- if(cf)gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);gl.bindFramebuffer(gl.FRAMEBUFFER,SH.active?SH.fboS:null);gl.viewport(0,0,cv.width,cv.height);return true;
+ if(cf)gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);return true;
 }
 wcInitShadow();
 const WC_SKY={p:null,vao:gl.createVertexArray(),time:0};
@@ -1894,7 +1966,7 @@ function wcDrawSky(w,h,sk,t){
  if(!WC_SKY.p||(state==='play'&&curDim()>=2))return;const f=fwdOf(rc.yaw,rc.pitch),r=[Math.cos(rc.yaw),0,-Math.sin(rc.yaw)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],sd=wcSunDirection();
  const phase=((curHour()-6+24)%24)/24,day=clamp((sd[1]+.12)/.48,0,1),horizon=sk.c,top=sk.c.map((v,i)=>Math.min(1,v*[.80,.88,1.0][i]));
  gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.useProgram(WC_SKY.p);gl.bindVertexArray(WC_SKY.vao);
- const un=(n)=>gl.getUniformLocation(WC_SKY.p,n);gl.uniform3fv(un('u_top'),top);gl.uniform3fv(un('u_horizon'),horizon);gl.uniform3fv(un('u_right'),r);gl.uniform3fv(un('u_up'),u);gl.uniform3fv(un('u_forward'),f);gl.uniform3fv(un('u_sun'),sd);gl.uniform1f(un('u_aspect'),w/h);gl.uniform1f(un('u_tanHalf'),Math.tan((isTouch?75:70)*Math.PI/360));gl.uniform1f(un('u_time'),t);gl.uniform1f(un('u_day'),day);if(SH.active)gl.drawBuffers([gl.COLOR_ATTACHMENT0]);gl.drawArrays(gl.TRIANGLES,0,3);if(SH.active)gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2]);
+ const un=(n)=>gl.getUniformLocation(WC_SKY.p,n);gl.uniform3fv(un('u_top'),top);gl.uniform3fv(un('u_horizon'),horizon);gl.uniform3fv(un('u_right'),r);gl.uniform3fv(un('u_up'),u);gl.uniform3fv(un('u_forward'),f);gl.uniform3fv(un('u_sun'),sd);gl.uniform1f(un('u_aspect'),w/h);gl.uniform1f(un('u_tanHalf'),Math.tan((isTouch?75:70)*Math.PI/360));gl.uniform1f(un('u_time'),t);gl.uniform1f(un('u_day'),day);gl.drawArrays(gl.TRIANGLES,0,3);
  gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.bindVertexArray(null);
 }
 
@@ -6502,334 +6574,31 @@ function sitOn(h){
  cam.yaw=Math.atan2(-DX[fi.f],-DZ[fi.f]); // 소파 앞면 방향을 보게
 }
 
-/* ===================== 내장 쉐이더 (직접 제작) =====================
-   · 쉐이더 파일을 올리지 않고, 이 파일에 들어 있는 쉐이더를 바로 적용한다.
-   · 기본 블록 셰이더가 색 · 선형 거리 · 월드 법선을 세 버퍼(colortex0~2)에 쓰면,
-     composite 패스가 주변광 차폐(SSAO)와 태양 빛줄기(god rays)를 더하고,
-     final 패스가 블록 윤곽선 · 빛 번짐(bloom) · 낮/밤 색보정 · 수중 효과 · 소프트 클립 · 디더링을 적용해 화면에 그린다.
-   · 일시정지 화면의 "쉐이더" 버튼으로 끄고 켤 수 있다. */
-const SH={on:false,ok:false,files:null,name:'',err:'',passes:[],NT:1,NU:1,w:0,h:0,main:[],alt:[],dirty:[],depth:null,fboS:null,fboP:null,vao:null,
- black:null,white:null,noise:null,hf:false,active:false,fc:0,t0:performance.now(),lastT:0,maxU:16};
+/* ===================== 쉐이더: 텍스쳐 입체감 =====================
+   · 기존 후처리 쉐이더(주변광 차폐 · 빛줄기 · 번짐 · 윤곽선 · 색보정)는 없앴다.
+   · 켜면 블록 텍스쳐에 3D 질감이 더해진다 (본체는 위쪽 메인 프래그먼트 쉐이더의 WC_RELIEF 부분).
+       ① 요철   — 그림의 밝기를 높낮이로 보고 법선을 기울여 햇빛에 따라 울퉁불퉁하게 보인다
+       ② 깊이감 — 어두운 부분이 안쪽으로 들어가 보이도록 시선 방향으로 그림을 밀어 읽는다 (시차)
+       ③ 틈 그늘 — 움푹한 곳은 어둡게, 볼록한 곳은 살짝 밝게
+       ④ 반짝임 — 밝고 볼록한 곳에 햇빛이 살짝 반사된다
+     가까운 곳에서만 계산하고 멀어질수록 서서히 사라진다. 그림자(그림자맵)도 쉐이더를 켰을 때만 나온다.
+   · 끄면 위 효과가 전부 꺼지고 기본 화면으로 돌아간다. 일시정지 화면의 "쉐이더" 버튼으로 끄고 켠다. */
+const SH={on:false,ok:false,err:''};
 try{SH.on=localStorage.getItem('wc_shader')==='1'}catch(e){}
-SH.NT=Math.max(1,Math.min(8,gl.getParameter(gl.MAX_DRAW_BUFFERS),gl.getParameter(gl.MAX_COLOR_ATTACHMENTS)));
-SH.maxU=Math.max(8,gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS));
-
-/* ---- 내장 쉐이더 소스 (GLSL ES 3.00) ---- */
-const SH_VS=`#version 300 es
-precision highp float;
-in vec2 sh_pos;
-out vec2 vUv;
-void main(){vUv=sh_pos*0.5+0.5;gl_Position=vec4(sh_pos,0.0,1.0);}`;
-
-/* composite: 주변광 차폐(SSAO, 3×3 양방향 블러) + 태양 빛줄기
-   colortex0 = 장면 색, colortex1 = 카메라까지의 거리/1200, colortex2 = 월드 법선 */
-const SH_FS_COMPOSITE=`#version 300 es
-precision highp float;
-in vec2 vUv;
-layout(location=0) out vec4 outColor;
-uniform sampler2D colortex0;
-uniform sampler2D colortex1;
-uniform sampler2D colortex2;
-uniform sampler2D noisetex;
-uniform vec2 screenSize;
-uniform float tanHalf;
-uniform float aspect;
-uniform vec3 camFwd;
-uniform vec3 camRight;
-uniform vec3 camUp;
-uniform vec2 sunUV;
-uniform float godStr;
-uniform float aoOn;
-const float FAR=1200.0;
-const float AO_R=1.1;
-float linDist(vec2 uv){return texture(colortex1,uv).r*FAR;}
-vec3 rayOf(vec2 uv){
- vec2 q=(uv-0.5)*2.0;
- return normalize(camFwd+camRight*q.x*tanHalf*aspect+camUp*q.y*tanHalf);
-}
-vec2 projUV(vec3 P){
- float z=max(dot(P,camFwd),0.001);
- vec2 q=vec2(dot(P,camRight)/(z*tanHalf*aspect),dot(P,camUp)/(z*tanHalf));
- return q*0.5+0.5;
-}
-float aoAt(vec2 uv){
- float d=linDist(uv);
- if(d<0.05)return 1.0;
- vec3 N=normalize(texture(colortex2,uv).rgb*2.0-1.0);
- vec3 P=rayOf(uv)*d;
- vec3 Tn=abs(N.y)<0.99?normalize(cross(vec3(0.0,1.0,0.0),N)):vec3(1.0,0.0,0.0);
- vec3 Bn=cross(N,Tn);
- vec4 nz=texture(noisetex,uv*screenSize/256.0);
- float rot=nz.x*6.2832;
- float occ=0.0;
- const int S=8;
- for(int i=0;i<S;i++){
-  float fi=float(i)+0.5;
-  float a=fi*2.39996+rot;
-  float r=sqrt(fi/float(S));
-  vec3 hs=vec3(cos(a)*r,sin(a)*r,sqrt(max(1.0-r*r,0.05)));
-  vec3 dir=normalize(Tn*hs.x+Bn*hs.y+N*hs.z);
-  float sc=mix(0.2,1.0,fract(nz.y+fi*0.618));
-  vec3 Q=P+dir*(AO_R*sc);
-  float qd=length(Q);
-  vec2 suv=projUV(Q);
-  if(suv.x<0.0||suv.x>1.0||suv.y<0.0||suv.y>1.0)continue;
-  float sd=linDist(suv);
-  if(sd<0.05)continue;
-  float range=smoothstep(0.0,1.0,AO_R/max(abs(d-sd),0.0001));
-  occ+=step(sd+0.02,qd)*range;
- }
- return 1.0-occ/float(S);
-}
-float godRays(vec2 uv){
- if(godStr<=0.001)return 0.0;
- vec2 st=(sunUV-uv)/24.0;
- vec2 p=uv;float acc=0.0,w=1.0;
- for(int i=0;i<24;i++){
-  p+=st;
-  if(p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0)break;
-  acc+=(1.0-step(0.05,linDist(p)))*w;
-  w*=0.94;
- }
- vec2 sd=(sunUV-uv)*vec2(aspect,1.0);
- return acc/24.0*godStr*smoothstep(1.1,0.05,length(sd));
-}
-void main(){
- vec3 c=texture(colortex0,vUv).rgb;
- float d=linDist(vUv);
- bool sky=d<0.05;
- if(!sky&&aoOn>0.5){
-  float acc=0.0,ws=0.0;
-  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
-   vec2 uv=vUv+vec2(float(x),float(y))/screenSize;
-   float dn=linDist(uv);
-   if(dn<0.05)continue;
-   float w=(x==0&&y==0)?1.0:exp(-abs(dn-d)*2.5);
-   acc+=aoAt(uv)*w;ws+=w;
-  }
-  float ao=ws>0.0?acc/ws:1.0;
-  c*=mix(1.0,ao,0.55);
- }
- float gr=godRays(vUv);
- c+=vec3(1.0,0.82,0.55)*gr*(sky?0.20:0.05);
- outColor=vec4(c,1.0);
-}`;
-
-/* final: 윤곽선 · 번짐 · 색보정 · 수중 · 소프트 클립 · 디더링 (화면 출력) */
-const SH_FS_FINAL=`#version 300 es
-precision highp float;
-in vec2 vUv;
-layout(location=0) out vec4 outColor;
-uniform sampler2D colortex0;
-uniform sampler2D colortex1;
-uniform vec2 screenSize;
-uniform float eyeInWater;
-uniform float dayF;
-float lumOf(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
-float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
-vec3 bloomAt(vec2 uv,vec2 px){
- vec3 acc=vec3(0.0);
- for(int i=0;i<10;i++){
-  float fi=float(i)+0.5;
-  float a=fi*2.39996;
-  float r=sqrt(fi/10.0)*6.0;
-  vec2 suv=uv+vec2(cos(a),sin(a))*r*px;
-  float sd=texture(colortex1,suv).r;
-  vec3 q=texture(colortex0,suv).rgb;
-  acc+=max(q-0.92,vec3(0.0))*step(0.00005,sd);
- }
- return acc/10.0;
-}
-float edgeTo(float D,vec2 o){
- float dn=texture(colortex1,vUv+o).r*1200.0;
- return dn>0.05?abs(dn-D)/D:0.0;
-}
-vec3 softClip(vec3 c){
- vec3 k=max(c-0.8,vec3(0.0));
- vec3 o=0.8+0.2*(1.0-exp(-k/0.2));
- return mix(c,o,step(0.8,c));
-}
-void main(){
- vec2 px=1.0/screenSize;
- vec3 c=texture(colortex0,vUv).rgb;
- float D=texture(colortex1,vUv).r*1200.0;
- if(D>=0.05){
-  float rel=max(max(edgeTo(D,vec2(px.x,0.0)),edgeTo(D,vec2(-px.x,0.0))),max(edgeTo(D,vec2(0.0,px.y)),edgeTo(D,vec2(0.0,-px.y))));
-  c*=1.0-0.30*smoothstep(0.10,0.22,rel);
- }
- c+=bloomAt(vUv,px)*0.35;
- float L=lumOf(c);
- c=mix(vec3(L),c,1.12);
- c=(c-0.5)*1.05+0.5;
- c*=mix(vec3(0.94,0.98,1.06),vec3(1.05,1.0,0.92),dayF);
- if(eyeInWater>0.5){float wl=lumOf(c);c=mix(c,vec3(0.10,0.42,0.52)*(wl*1.6+0.1),0.45);}
- vec2 q=vUv-0.5;
- c*=1.0-0.18*dot(q,q)*2.0;
- c=softClip(max(c,vec3(0.0)));
- c+=(hash12(gl_FragCoord.xy)-0.5)/255.0;
- outColor=vec4(clamp(c,0.0,1.0),1.0);
-}`;
-
-function shMake(vs,fs,label){
- const mk=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);
-  if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)){const l=(gl.getShaderInfoLog(o)||'').split('\n').filter(Boolean).slice(0,4).join('\n');gl.deleteShader(o);throw new Error(label+(t===gl.VERTEX_SHADER?'.vsh':'.fsh')+' 컴파일 실패\n'+l)}return o};
- const a=mk(gl.VERTEX_SHADER,vs),b=mk(gl.FRAGMENT_SHADER,fs),p=gl.createProgram();
- gl.attachShader(p,a);gl.attachShader(p,b);gl.bindAttribLocation(p,0,'sh_pos');gl.linkProgram(p);
- gl.deleteShader(a);gl.deleteShader(b);
- if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const l=(gl.getProgramInfoLog(p)||'').split('\n').filter(Boolean).slice(0,3).join('\n');gl.deleteProgram(p);throw new Error(label+' 연결 실패\n'+l)}
- const un=[],nu=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
- for(let i=0;i<nu;i++){const u=gl.getActiveUniform(p,i),loc=gl.getUniformLocation(p,u.name);if(loc)un.push({nm:u.name.replace(/\[0\]$/,''),loc,ty:u.type,sz:u.size})}
- return {p,un};
-}
-const SH_ALIAS={gcolor:0,gdepth:1,gnormal:2,composite:3,gaux1:4,gaux2:5,gaux3:6,gaux4:7};
-function shTexIdx(nm){const m=/^colortex(\d+)$/.exec(nm);return m?+m[1]:(nm in SH_ALIAS?SH_ALIAS[nm]:null)}
-function shFreeProgs(){for(const ps of SH.passes)gl.deleteProgram(ps.p);SH.passes=[]}
-function shFreeTex(){
- for(const t of SH.main)if(t)gl.deleteTexture(t);for(const t of SH.alt)if(t)gl.deleteTexture(t);
- if(SH.depth)gl.deleteTexture(SH.depth);SH.main=[];SH.alt=[];SH.depth=null;SH.w=SH.h=0;
-}
-function shBuild(){
- if(SH.NT<3)throw new Error('이 기기는 쉐이더에 필요한 색 버퍼 3개를 지원하지 않아요');
- const list=[['composite',SH_FS_COMPOSITE,[0]],['final',SH_FS_FINAL,[0]]],passes=[];
- try{for(const [n,fs,T] of list){const m=shMake(SH_VS,fs,n);passes.push({n,p:m.p,un:m.un,T})}}
- catch(e){for(const ps of passes)gl.deleteProgram(ps.p);throw e}
- SH.passes=passes;SH.NU=3;
-}
-function shInitRes(){
- if(SH.vao)return;
- SH.vao=gl.createVertexArray();gl.bindVertexArray(SH.vao);
- const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
- gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.bindVertexArray(null);
- const px=(d,w,h,rep)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,rep?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,rep?gl.REPEAT:gl.CLAMP_TO_EDGE);return t};
- SH.black=px(new Uint8Array([0,0,0,0]),1,1,false);SH.white=px(new Uint8Array([255,255,255,255]),1,1,false);
- const nz=new Uint8Array(256*256*4);for(let i=0;i<nz.length;i++)nz[i]=Math.random()*256|0;
- SH.noise=px(nz,256,256,true);SH.fboS=gl.createFramebuffer();SH.fboP=gl.createFramebuffer();
- gl.bindTexture(gl.TEXTURE_2D,null);
-}
-function shAlloc(w,h){
- if(SH.w===w&&SH.h===h&&SH.main.length>=SH.NU)return;
- shFreeTex();
- SH.hf=!!gl.getExtension('EXT_color_buffer_float');
- const mk=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
-  gl.texImage2D(gl.TEXTURE_2D,0,SH.hf?gl.RGBA16F:gl.RGBA8,w,h,0,gl.RGBA,SH.hf?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t};
- const wr=new Set();for(const ps of SH.passes)if(!ps.blit&&ps.n!=='final')for(const T of ps.T)wr.add(T);
- for(let T=0;T<SH.NU;T++){SH.main[T]=mk();SH.alt[T]=(T===0||wr.has(T))?mk():null;SH.dirty[T]=false}
- const d=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,d);gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
- SH.depth=d;SH.w=w;SH.h=h;
- gl.bindFramebuffer(gl.FRAMEBUFFER,SH.fboS);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,SH.main[0],0);
- gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,d,0);
- const st=gl.checkFramebufferStatus(gl.FRAMEBUFFER);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,null);
- if(st!==gl.FRAMEBUFFER_COMPLETE)throw new Error('화면 버퍼를 만들 수 없어요 (0x'+st.toString(16)+')');
-}
-function shFail(e){
- console.warn('shader',e);SH.ok=false;SH.active=false;SH.err=String(e&&e.message||e);
- try{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindVertexArray(null)}catch(x){}
- shFreeTex();shUi();
-}
-function shRebuild(){
- shFreeProgs();shFreeTex();SH.ok=false;SH.err='';
- if(!SH.on){shUi();return}
- try{shInitRes();shBuild();SH.ok=true}
- catch(e){SH.ok=false;SH.err=String(e&&e.message||e)}
- shUi();
-}
-function shVals(w,h,tms){
- const f=fwdOf(rc.yaw,rc.pitch),r=[Math.cos(rc.yaw),0,-Math.sin(rc.yaw)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
- const sd=wcSunDirection(),dayF=clamp((sd[1]+.12)/.48,0,1),tanHalf=Math.tan((isTouch?75:70)*Math.PI/360),aspect=w/h;
- let sunUV=[.5,.5],godStr=0;
- const df=sd[0]*f[0]+sd[1]*f[1]+sd[2]*f[2];
- if(df>.02){
-  const dr=sd[0]*r[0]+sd[1]*r[1]+sd[2]*r[2],du=sd[0]*u[0]+sd[1]*u[1]+sd[2]*u[2];
-  sunUV=[(dr/(df*tanHalf*aspect)+1)*.5,(du/(df*tanHalf)+1)*.5];
-  godStr=clamp(sd[1]*2.2,0,1)*.85;
- }
- let water=0;try{water=getBlock(Math.floor(rc.x),Math.floor(rc.y),Math.floor(rc.z))===B_WATER?1:0}catch(e){}
- return {screenSize:[w,h],aspect,tanHalf,camFwd:f,camRight:r,camUp:u,sunUV,godStr,aoOn:SH.hf?1:0,dayF,eyeInWater:water};
-}
-function shTexFor(nm){
- const i=shTexIdx(nm);if(i!=null)return SH.main[i]||SH.black;
- if(/^depthtex\d$|^gdepthtex$|^depthtex$/.test(nm))return SH.depth||SH.white;
- if(nm==='noisetex')return SH.noise;
- if(/^shadowtex|^shadow$|^watershadow$/.test(nm))return WC_SHADOW.tex||SH.white;
- if(/^shadowcolor/.test(nm))return SH.black;
- // 실제 게임 텍스처 연결 전까지 표면/광원 계열 텍스처는 흰색 중립 텍스처로 대체한다.
- if(/^(gtexture|texture|lightmap|lightmaptex|normals|normaltex|specular|speculartex|overlay)$/.test(nm))return SH.white;
- return SH.black;
-}
-function shSet(u,v){
- const num=typeof v==='number';
- switch(u.ty){
-  case gl.FLOAT:if(num)gl.uniform1f(u.loc,v);break;
-  case gl.INT:case gl.BOOL:if(num)gl.uniform1i(u.loc,Math.round(v));break;
-  case gl.FLOAT_VEC2:if(!num&&v.length>=2)gl.uniform2fv(u.loc,v);break;
-  case gl.FLOAT_VEC3:if(!num&&v.length>=3)gl.uniform3fv(u.loc,v);break;
-  case gl.FLOAT_VEC4:if(!num&&v.length>=4)gl.uniform4fv(u.loc,v);break;
-  case gl.INT_VEC2:if(!num&&v.length>=2)gl.uniform2iv(u.loc,Int32Array.from(v));break;
-  case gl.FLOAT_MAT4:if(!num&&v.length>=16)gl.uniformMatrix4fv(u.loc,false,v);break;
- }
-}
-function shBegin(w,h){
- SH.active=false;
- if(!SH.on||!SH.ok)return;
- try{
-  shAlloc(w,h);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,SH.fboP);
-  for(let T=1;T<SH.NU;T++)if(SH.dirty[T]){gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,SH.main[T],0);gl.drawBuffers([gl.COLOR_ATTACHMENT0]);gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]);SH.dirty[T]=false}
-  gl.bindFramebuffer(gl.FRAMEBUFFER,SH.fboS);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,SH.main[0],0);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,SH.main[1],0);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT2,gl.TEXTURE_2D,SH.main[2],0);
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2]);
-  SH.active=true;
- }catch(e){shFail(e)}
-}
-function shEnd(w,h,tms){
- if(!SH.active)return;SH.active=false;
- const cf=gl.isEnabled(gl.CULL_FACE);
- try{
-  const V=shVals(w,h,tms);
-  gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.depthMask(false);gl.bindVertexArray(SH.vao);
-  for(const ps of SH.passes){
-   const fin=ps.n==='final';
-   if(fin)gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-   else{
-    gl.bindFramebuffer(gl.FRAMEBUFFER,SH.fboP);
-    const arr=[];for(let T=0;T<SH.NU;T++){const on=ps.T.includes(T)&&SH.alt[T];gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+T,gl.TEXTURE_2D,on?SH.alt[T]:null,0);arr.push(on?gl.COLOR_ATTACHMENT0+T:gl.NONE)}
-    gl.drawBuffers(arr);
-   }
-   gl.viewport(0,0,w,h);gl.useProgram(ps.p);
-   let unit=0;
-   for(const u of ps.un){
-    if(u.ty===gl.SAMPLER_2D||u.ty===gl.SAMPLER_2D_SHADOW||u.ty===gl.SAMPLER_3D||u.ty===gl.SAMPLER_CUBE||u.ty===gl.INT_SAMPLER_2D||u.ty===gl.UNSIGNED_INT_SAMPLER_2D){
-     if(unit>=SH.maxU)continue;
-     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,u.ty===gl.SAMPLER_2D?shTexFor(u.nm):SH.black);gl.uniform1i(u.loc,unit++);
-    }else{const v=V[u.nm];if(v!==undefined)shSet(u,v)}
-   }
-   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-   if(!fin)for(const T of ps.T)if(SH.alt[T]){const t=SH.main[T];SH.main[T]=SH.alt[T];SH.alt[T]=t;SH.dirty[T]=true}
-  }
-  gl.activeTexture(gl.TEXTURE0);gl.bindVertexArray(null);
-  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);if(cf)gl.enable(gl.CULL_FACE);
-  SH.fc++;SH.lastT=tms;GB.pV.set(GB.V);GB.pP.set(GB.P);GB.pc=[rc.x,rc.y,rc.z];
- }catch(e){gl.enable(gl.DEPTH_TEST);gl.depthMask(true);if(cf)gl.enable(gl.CULL_FACE);shFail(e)}
-}
-
-/* ---- 설정 화면 ---- */
 function shUi(){
  const b=$('bShTog');if(!b)return;
  b.textContent='쉐이더: '+(SH.on?'켜짐':'꺼짐');b.style.background=SH.on?'#3a7a22':'';
- $('shSt').textContent=SH.on?(SH.ok?'내장 쉐이더 적용 중 (AO · 빛줄기 · 번짐 · 색보정)':'적용 안 됨'):'꺼짐';
+ $('shSt').textContent=SH.on?(SH.ok?'텍스쳐 입체감 적용 중 (요철 · 깊이감 · 틈 그늘 · 반짝임 · 그림자)':'적용 안 됨'):'꺼짐';
  $('shErr').textContent=SH.err;
+}
+function shRebuild(){
+ SH.ok=SH.on&&WC_RELIEF_OK;
+ SH.err=(SH.on&&!WC_RELIEF_OK)?('이 기기에서는 텍스쳐 쉐이더를 쓸 수 없어요'+(WC_RELIEF_ERR?'\n'+WC_RELIEF_ERR:'')):'';
+ shUi();
 }
 function shSaveOn(){try{localStorage.setItem('wc_shader',SH.on?'1':'0')}catch(e){}}
 $('bShTog').onclick=()=>{SH.on=!SH.on;shSaveOn();shRebuild()};
-window.__sh=SH;window.__wcShaderFeatures={shadowMap:()=>WC_SHADOW.ready,shadowResolution:WC_SHADOW.size,proceduralSky:()=>!!WC_SKY.p,gbuffer:true,postProcessing:true,screenSpaceOcclusionApproximation:true,godRays:true};
+window.__sh=SH;window.__wcShaderFeatures={shadowMap:()=>WC_SHADOW.ready,shadowResolution:WC_SHADOW.size,proceduralSky:()=>!!WC_SKY.p,textureRelief:()=>WC_RELIEF_OK,parallax:true};
 shRebuild();
 
 /* ===================== 메인 루프 ===================== */
@@ -6865,8 +6634,7 @@ function frame(t){
  updateChunks(rc.x,rc.z,state==='play'?7:12);
  // ---- 렌더 ----
  const sk=skyState(),fogFar=RD*CH*.92*(sk.fogK||1),fogNear=fogFar*.55;
- shBegin(w,h);
- gl.viewport(0,0,w,h);gl.clearColor(sk.c[0],sk.c[1],sk.c[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);if(SH.active){gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]);gl.clearBufferfv(gl.COLOR,2,[.5,.5,.5,1])}
+  gl.viewport(0,0,w,h);gl.clearColor(sk.c[0],sk.c[1],sk.c[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const f=buildVP(w,h);wcDrawSky(w,h,sk,t);
  gl.useProgram(prog);gl.uniformMatrix4fv(U.vp,false,VP);gl.uniform1f(U.light,sk.light);gl.uniform1f(U.time,t*.001);gl.uniform3f(U.fog,sk.c[0],sk.c[1],sk.c[2]);gl.uniform2f(U.fd,fogNear,fogFar);
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -6883,13 +6651,16 @@ function frame(t){
  const sunDir=wcSunDirection(),shadowOK=(state==='play'&&curDim()>=2)?false:wcRenderShadows(vis);
  gl.useProgram(prog);gl.uniform3fv(U.sunDir,sunDir);gl.uniform1i(U.shadow,1);gl.uniform1f(U.shadowOn,shadowOK?1:0);if(shadowOK)gl.uniformMatrix4fv(U.shadowVP,false,WC_SHADOW.mat);
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadowOK?WC_SHADOW.tex:null);gl.activeTexture(gl.TEXTURE0);
+ const relOn=SH.ok?1:0;gl.uniform1f(U.relief,relOn);
  for(const c of vis){if(!c.m.s)continue;gl.uniform3f(U.off,c.cx*CH-rc.x,-rc.y,c.cz*CH-rc.z);gl.bindVertexArray(c.m.s.vao);gl.drawElements(gl.TRIANGLES,c.m.s.n,gl.UNSIGNED_INT,0)}
+ gl.uniform1f(U.relief,0);
  if(state==='play'){drawPlayers(dt);if(!ui)drawOutline(ray(6))}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ gl.uniform1f(U.relief,relOn);
  for(const c of vis){if(!c.m.t)continue;gl.uniform3f(U.off,c.cx*CH-rc.x,-rc.y,c.cz*CH-rc.z);gl.bindVertexArray(c.m.t.vao);gl.drawElements(gl.TRIANGLES,c.m.t.n,gl.UNSIGNED_INT,0)}
+ gl.uniform1f(U.relief,0);
  gl.depthMask(true);gl.disable(gl.BLEND);
- shEnd(w,h,t);
- if(state==='play'){
+  if(state==='play'){
   drawFirstArm();
   updateTags(innerWidth,innerHeight);updateAnimalTags(innerWidth,innerHeight);tvUpdate(innerWidth,innerHeight);
   if(showInfo)$('pos').textContent=`위치 ${P.x.toFixed(1)} / ${P.y.toFixed(1)} / ${P.z.toFixed(1)}   프레임 ${fps}   ${P.fly?'[비행]':''}${micOn?'[마이크]':''}`+'\n'+`월드 크기 ${WORLD}×${WORLD} · 내가 바꾼 블록 ${editCount}개 · ${Math.floor(curHour())}시${TLOCK!==null?'(고정)':''}`;
