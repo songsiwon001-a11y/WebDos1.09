@@ -3255,10 +3255,11 @@ function peerMsg(p,s){
   case 'aq':if(typeof m.i==='string'&&m.i.length<=40)auServe(p,m.i);break;
   case 'ax':if(typeof m.i==='string')auNo(p,m.i);break;
   case 'ac':auChunk(p,m);break;
-  case 'tpq':TPIN.id=p.id;TPIN.t=mono();break;
+  case 'tpq':TPIN.id=p.id;TPIN.t=mono();TPIN.h=!!m.h&&lvOf(p.name)>=2&&fin(m.x)&&fin(m.y)&&fin(m.z);if(TPIN.h){TPIN.x=m.x;TPIN.y=m.y;TPIN.z=m.z}break;
+  case 'tha':if(TPSUM.has(p.id)&&mono()-TPSUM.get(p.id)<60000){TPSUM.delete(p.id);chatAdd('',p.name+' 님이 소환을 허용했습니다','sys')}break;
+  case 'thd':if(TPSUM.has(p.id)){TPSUM.delete(p.id);chatAdd('',p.name+' 님이 소환을 거부했습니다','sys')}break;
   case 'tpa':if(TPREQ.to===p.id&&mono()-TPREQ.t<60000&&fin(m.x)&&fin(m.y)&&fin(m.z)){TPREQ.to='';teleport(m.x,m.y+.05,m.z);chatAdd('',p.name+' 님이 허용했습니다 — 이동했습니다','sys')}break;
   case 'tpd':if(TPREQ.to===p.id){TPREQ.to='';chatAdd('',p.name+' 님이 TP를 거부했습니다','sys')}break;
-  case 'tp':if(lvOf(p.name)>=2&&fin(m.x)&&fin(m.y)&&fin(m.z)){teleport(m.x,m.y,m.z);chatAdd('',p.name+' 님이 나를 소환했습니다','sys')}break;
   case 'sk':peerSkin(p,m);break;
   case 'pg':peerSend(p,{k:'po',t:m.t},false);break;
   case 'tvd':{if(m.d&&typeof m.d==='object')for(const k in m.d){const v=+m.d[k];if(typeof k==='string'&&k.length<2010&&fin(v)&&v>0&&v<172800&&(!TVDUR[k]||Math.abs(TVDUR[k]-v)>.5))TVDUR[k]=v}}break;
@@ -3400,7 +3401,7 @@ function findBlock(s){ // 번호 또는 이름(띄어쓰기 무시, 일부만 �
 function teleport(x,y,z){x=clamp(x,1,WORLD-2);z=clamp(z,1,WORLD-2);y=clamp(y,1,WH+40);ensureAround(x>>4,z>>4,1);P.sit=null;P.x=x;P.y=y;P.z=z;P.vx=P.vy=P.vz=0;cam.x=P.x;cam.y=P.y+EYE;cam.z=P.z}
 const TPRESET={'일출':6,sunrise:6,'아침':8,morning:8,day:8,'낮':8,'정오':12,noon:12,'일몰':18,sunset:18,'저녁':19,'밤':21,night:21,'자정':0,midnight:0,'새벽':4};
 function parseHour(s){s=String(s||'').toLowerCase();if(Object.prototype.hasOwnProperty.call(TPRESET,s))return TPRESET[s];const v=parseFloat(s.replace('시',''));return isFinite(v)&&v>=0&&v<=24?v:NaN}
-const TPREQ={to:'',t:0},TPIN={id:'',t:0};
+const TPREQ={to:'',t:0},TPIN={id:'',t:0,h:false,x:0,y:0,z:0},TPSUM=new Map();
 const CMDS={},CLIST=[],SV_BLOCKED=new Set(['give','fill','setblock','슈퍼블록','슈퍼블록가능','슈퍼블록불가','fly','찾기']);
 
 /* ---- TP 요청: 화면 가운데 허용/거부 버튼 ---- */
@@ -3414,8 +3415,11 @@ function tpEl(){
 }
 function tpAnswer(ok){
  if(ui!=='tpq')return;
- const p=peers.get(TPIN.id);TPIN.id='';ui='';showOv('ovTp',false);
- if(p&&p.open){
+ const p=peers.get(TPIN.id),sum=TPIN.h;TPIN.id='';TPIN.h=false;ui='';showOv('ovTp',false);
+ if(p&&p.open&&sum){
+  if(ok){const x=p.has?p.rx_:TPIN.x,y=p.has?p.ry:TPIN.y,z=p.has?p.rz:TPIN.z;teleport(x,y+.05,z);peerSend(p,{k:'tha'},true);chatAdd('',p.name+' 님의 소환을 허용했습니다 — 이동했습니다','sys')}
+  else{peerSend(p,{k:'thd'},true);chatAdd('',p.name+' 님의 소환을 거부했습니다','sys')}
+ }else if(p&&p.open){
   if(ok){peerSend(p,{k:'tpa',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2)},true);chatAdd('',p.name+' 님의 TP 요청을 허용했습니다','sys')}
   else{peerSend(p,{k:'tpd'},true);chatAdd('',p.name+' 님의 TP 요청을 거부했습니다','sys')}
  }
@@ -3423,9 +3427,9 @@ function tpAnswer(ok){
 }
 function tpTick(){
  if(!TPIN.id)return;
- if(mono()-TPIN.t>60000||!peers.get(TPIN.id)){TPIN.id='';if(ui==='tpq'){ui='';showOv('ovTp',false);lockPointer()}return}
+ if(mono()-TPIN.t>60000||!peers.get(TPIN.id)){TPIN.id='';TPIN.h=false;if(ui==='tpq'){ui='';showOv('ovTp',false);lockPointer()}return}
  if(ui||P.dead||state!=='play')return;
- const p=peers.get(TPIN.id);tpEl();$('tpMsg').textContent=p.name+' 님이 당신에게 TP 하려고 합니다';
+ const p=peers.get(TPIN.id);tpEl();$('tpMsg').textContent=TPIN.h?p.name+' 님이 당신을 소환하려고 합니다':p.name+' 님이 당신에게 TP 하려고 합니다';
  ui='tpq';showOv('ovTp',true);if(document.pointerLockElement)document.exitPointerLock();
 }
 function cmd(names,lv,use,desc,run){const o={names,lv,use,desc,run};CLIST.push(o);for(const n of names)CMDS[n]=o;return o}
@@ -3561,15 +3565,12 @@ cmd(['time','시간'],0,'/time [set|add|lock|unlock] ...','시간 변경 (예: /
  applyTime(h,lock);netBroadcast({k:'tm',h:curHour(),lk:lock?1:0},true);
  sys('시간을 '+Math.floor(curHour())+'시로 변경했습니다'+(lock?' (고정)':''));
 });
-cmd(['tp','텔레포트'],0,'/tp <닉> | (joon0824 전용) <x> <z> | <x> <y> <z>','다른 플레이어에게 순간이동 (상대가 가운데 버튼으로 허용해야 함). 좌표 이동은 joon0824 전용',a=>{
- const own=myRole()>=3;
+cmd(['tp','텔레포트'],0,'/tp <닉> | <x> <z> | <x> <y> <z>','다른 플레이어에게 순간이동 (상대가 가운데 버튼으로 허용해야 함) 또는 좌표로 이동',a=>{
  if(a.length===1){
   const p=peerByName(a[0]);if(!p)return sys('그런 접속자가 없습니다: '+a[0]);
-  if(own){if(!p.has)return sys('위치를 모릅니다');teleport(p.rx_,p.ry+.05,p.rz);return sys(p.name+' 님에게 이동했습니다')}
   peerSend(p,{k:'tpq'},true);TPREQ.to=p.id;TPREQ.t=mono();
   return sys(p.name+' 님에게 TP 요청을 보냈습니다 — 상대가 허용 버튼을 누르길 기다리는 중 (60초)');
  }
- if(!own)return sys('좌표 TP는 joon0824 만 사용할 수 있습니다. 플레이어에게 가려면 /tp 닉네임');
  if(a.length===2){const x=num(a[0],P.x),z=num(a[1],P.z);if(isNaN(x)||isNaN(z))return sys('사용법: /tp x z');const xi=Math.floor(clamp(x,1,WORLD-2)),zi=Math.floor(clamp(z,1,WORLD-2));placeAtSurface(xi,zi);return sys('지표면으로 이동했습니다: '+xi+' / '+zi)}
  if(a.length===3){const x=num(a[0],P.x),y=num(a[1],P.y),z=num(a[2],P.z);if(isNaN(x)||isNaN(y)||isNaN(z))return sys('사용법: /tp x y z');teleport(x,y,z);return sys('이동했습니다: '+x.toFixed(1)+' / '+y.toFixed(1)+' / '+z.toFixed(1))}
  sys('사용법: /tp <닉>');
@@ -3633,7 +3634,7 @@ cmd(['fill','채우기'],2,'/fill <x1 y1 z1 x2 y2 z2> <블록>','영역을 블�
  for(const p of peers.values())if(p.open)streamEdits(p,list);
  sys(list.length+'칸을 '+(b?DEF[b].name:'공기')+'(으)로 바꿨습니다');
 });
-cmd(['tphere','소환'],2,'/tphere <닉>','접속자를 내 위치로 소환',a=>{const p=peerByName(a[0]);if(!p)return sys('그런 접속자가 없습니다');peerSend(p,{k:'tp',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2)},true);sys(p.name+' 님을 소환했습니다')});
+cmd(['tphere','소환'],2,'/tphere <닉>','접속자를 내 위치로 소환 (상대가 가운데 버튼으로 허용해야 함)',a=>{const p=peerByName(a[0]);if(!p)return sys('그런 접속자가 없습니다');TPSUM.set(p.id,mono());peerSend(p,{k:'tpq',h:1,x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2)},true);sys(p.name+' 님에게 소환 요청을 보냈습니다 — 상대가 허용 버튼을 누르길 기다리는 중 (60초)')});
 function grant(a,lv){
  const n=cleanName(a[0]||'').toLowerCase();if(!n)return sys('사용법: /'+(lv?RNAME[lv]:'강등')+' 대상자닉네임');
  if(n===OWNER)return sys('기본 소유자('+OWNER+')의 권한은 바꿀 수 없습니다');
@@ -4137,7 +4138,6 @@ document.addEventListener('keydown',e=>{
  if(ui==='tpq'){if(e.code==='KeyY'||e.code==='Enter'){e.preventDefault();tpAnswer(true)}else if(e.code==='KeyN'||e.code==='Escape'){e.preventDefault();tpAnswer(false)}return}
  if(ui==='sb'){if(e.code==='Escape'){e.preventDefault();closeSuper()}return}
  if(e.code==='Backquote'){toggleInfo();e.preventDefault();return}
- if(ui==='lock'){lockKey(e);return}
  if(ui==='dr'){if(e.code==='Escape'||e.code==='KeyE'){e.preventDefault();closeDr()}return}
  if(ui==='en'){if(e.code==='Escape'||e.code==='KeyE'){e.preventDefault();closeEn()}return}
  if(ui==='surv'){if(e.code==='Escape'||e.code==='KeyE'){e.preventDefault();closeSurv()}return}
@@ -5290,6 +5290,14 @@ function endEyeThrow(){ // 엔드 탈출구(중앙 포탈)에 엔더의 눈을 �
  dragonSpawn();
 }
 function animalsHaveDragon(){for(const a of animals.values())if(a.type==='dragon')return true;return false}
+function shLocate(){ // 엔더의 눈: 가장 가까운 유적 방향과 거리
+ const L=shList();if(!L.length)return toast('근처에 유적이 없습니다',2000);
+ let best=L[0],bd=Infinity;
+ for(const q of L){const d=Math.hypot(q[0]-P.x,q[1]-P.z);if(d<bd){bd=d;best=q}}
+ const dx=Math.round(best[0]-P.x),dz=Math.round(best[1]-P.z);
+ sfx(.12,400);
+ toast('👁 가장 가까운 유적: 약 '+Math.round(bd)+'칸 (X '+(dx>=0?'+':'')+dx+', Z '+(dz>=0?'+':'')+dz+' 방향, 좌표 '+best[0]+' / '+best[1]+')',3500);
+}
 function useItem(b,h,rep){ // 스폰알 / 뼈 (연속 클릭 방지: 꾹 누르기는 무시)
  if(rep)return;if(b===W_FIREW){fireworkUse();return}const d=DEF[b];
  if(d.bucket){useBucket(d);return}
