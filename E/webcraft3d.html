@@ -520,11 +520,7 @@ const superBreakers=new Set();
 try{const r=JSON.parse(localStorage.getItem('wc_sbreak_'+ROOM)||'[]');if(Array.isArray(r))for(const n of r)if(typeof n==='string'&&n)superBreakers.add(n)}catch(e){}
 const saveSuperBreakers=()=>{try{localStorage.setItem('wc_sbreak_'+ROOM,JSON.stringify([...superBreakers]))}catch(e){}};
 const superBreakOk=n=>superOk(n)||superBreakers.has(bkey(n));
-const SUPER_T=xt([18,18,20],4,null,(x,y)=>{
- if(x===0||y===0||x===15||y===15)return [120,8,12];
- if(x===1||y===1||x===14||y===14)return [235,40,44];
- return (((x>>2)+(y>>2))&1)?[205,18,24]:[16,16,18]});
-def('슈퍼블록',SUPER_T,SUPER_T,SUPER_T,{cmdonly:1});
+{const blank=xt([0,0,0,0],0,()=>null,()=>null);const id=defx('제거된 블록',blank,blank,blank,{solid:false,trans:true,hide:1,nopal:1});LEGACY_DL_IDS.add(id)} // 옛 슈퍼블록 자리 (번호 유지, 월드에 남은 건 공기로)
 
 /* ---- 슈퍼블록 소유/허용 기록: 블록 위치마다 'SB|소유자|허용1,허용2' 를 가구 데이터(fdata)로 저장·동기화 ----
    · 설치한 사람이 소유자. 소유자 · joon0824 · 허용된 사람만 부술 수 있음 (기록이 없는 옛 슈퍼블록은 이쭈영/joon0824)
@@ -3252,6 +3248,16 @@ function peerMsg(p,s){
   }break;
   case 'rf':if(lvOf(p.name)>=3)reloadSelf(p.name+' 님이 업데이트를 위해 새로고침합니다',2000);break;
   case 'say':if(lvOf(p.name)>=1){const t=sayClean(m.t);if(t&&(!m.to||String(m.to).toLowerCase()===String(net.name).toLowerCase()))showNotice(t,p.name,!!m.to)}break;
+  case 'gv':{ // /give 로 다른 사람이 아이템을 보내옴 (joon0824 만 가능)
+   if(lvOf(p.name)<3)break;
+   const gb=m.b,gn=m.n;
+   if(!Number.isInteger(gb)||!Number.isInteger(gn)||gb<1||gb>NB||gn<1||gn>2304||gb===B_WATER||!DEF[gb]||DEF[gb].hide)break;
+   if(String(m.to||'').toLowerCase()!==String(net.name).toLowerCase())break;
+   if(DEF[gb].cmdonly&&!superOk(p.name))break;
+   const gl=addItem(gb,gn);if(gl>0)dropOut(gb,P.x,P.y+1,P.z,0,2,0,gl);
+   renderHotbar();saveInv();sfx(.2,880);
+   chatAdd('',p.name+' 님이 '+DEF[gb].name+' '+gn+'개를 지급했습니다'+(gl?' (가방이 가득 차 '+gl+'개는 바닥에 떨어졌습니다)':''),'sys');
+  }break;
   case 'aq':if(typeof m.i==='string'&&m.i.length<=40)auServe(p,m.i);break;
   case 'ax':if(typeof m.i==='string')auNo(p,m.i);break;
   case 'ac':auChunk(p,m);break;
@@ -3402,7 +3408,7 @@ function teleport(x,y,z){x=clamp(x,1,WORLD-2);z=clamp(z,1,WORLD-2);y=clamp(y,1,W
 const TPRESET={'일출':6,sunrise:6,'아침':8,morning:8,day:8,'낮':8,'정오':12,noon:12,'일몰':18,sunset:18,'저녁':19,'밤':21,night:21,'자정':0,midnight:0,'새벽':4};
 function parseHour(s){s=String(s||'').toLowerCase();if(Object.prototype.hasOwnProperty.call(TPRESET,s))return TPRESET[s];const v=parseFloat(s.replace('시',''));return isFinite(v)&&v>=0&&v<=24?v:NaN}
 const TPREQ={to:'',t:0},TPIN={id:'',t:0,h:false,x:0,y:0,z:0},TPSUM=new Map();
-const CMDS={},CLIST=[],SV_BLOCKED=new Set(['give','fill','setblock','슈퍼블록','슈퍼블록가능','슈퍼블록불가','fly','찾기']);
+const CMDS={},CLIST=[],SV_BLOCKED=new Set(['give','fill','setblock','fly','찾기']);
 
 /* ---- TP 요청: 화면 가운데 허용/거부 버튼 ---- */
 function tpEl(){
@@ -3579,19 +3585,25 @@ cmd(['spawn','스폰'],1,'/spawn','월드 중앙(스폰)으로 이동',()=>{plac
 cmd(['fly','비행'],1,'/fly','비행 모드 켜기/끄기',()=>{if(SVMODE)return sys('서바이벌에서는 날 수 없습니다');P.fly=!P.fly;P.vy=0;sys(P.fly?'비행 모드 ON':'비행 모드 OFF')});
 cmd(['unequip','장비해제'],0,'/장비해제','입고 있는 방어구를 벗어서 가방에 담기',()=>{let n=0;ARM.forEach((b,s)=>{if(!b)return;let a=hotbar,i=a.indexOf(0);if(i<0){a=inv;i=a.indexOf(0)}if(i<0)return;a[i]=b;ARM[s]=0;n++});renderHotbar();saveInv();sys(n?'방어구 '+n+'개를 벗었습니다':'벗을 방어구가 없거나 빈 칸이 없습니다')});
 cmd(['speed','속도'],1,'/speed <0.5~10|reset>','이동 속도 배율',a=>{if(a[0]==='reset'||a[0]==='초기화'){SPDM=1;return sys('이동 속도를 원래대로 돌렸습니다')}const v=parseFloat(a[0]);if(!isFinite(v)||v<.5||v>10)return sys('사용법: /speed 0.5~10 (또는 reset)');SPDM=v;sys('이동 속도 x'+v)});
-cmd(['give','지급'],3,'/give <아이템 이름|번호> [개수]','아이템·블록을 원하는 개수만큼 받기 (joon0824 전용, 예: /give 다이아몬드 64)',a=>{
+cmd(['give','지급'],3,'/give <아이템 이름|번호> [개수] [닉네임]','아이템·블록을 원하는 개수만큼 지급 (닉네임을 쓰면 그 사람에게, 안 쓰면 나에게. joon0824 전용, 예: /give 다이아몬드 64 육준서)',a=>{
+ a=a.slice();
+ const isNick=s=>{const l=String(s).toLowerCase();return !/^\d+$/.test(s)&&!!(peerByName(s)||l===String(net.name).toLowerCase()||seenNames.has(l))};
+ let who='';
+ if(a.length>=2&&isNick(a[a.length-1]))who=a.pop();
+ else if(a.length>=2&&isNick(a[0]))who=a.shift();
  let n=1;if(a.length>1&&/^\d+$/.test(a[a.length-1]))n=+a.pop();
- if(!a.length)return sys('사용법: /give 아이템이름 개수  (예: /give 다이아몬드 64)');
+ if(!a.length)return sys('사용법: /give 아이템이름 개수 [닉네임]  (예: /give 다이아몬드 64 육준서)');
  const b=findBlock(a.join(''));if(b<=0||b===B_WATER||DEF[b].hide)return sys('알 수 없거나 받을 수 없는 아이템입니다: '+a.join(' '));
  if(DEF[b].cmdonly&&!superOk(net.name))return sys('슈퍼블록은 이쭈영, joon0824 님만 얻을 수 있습니다');
  if(n<1||n>2304)return sys('개수는 1~2304 사이로 입력하세요');
+ if(who&&who.toLowerCase()!==String(net.name).toLowerCase()){ // 다른 사람에게 지급
+  const tp=peerByName(who);if(!tp)return sys(who+' 님은 지금 접속해 있지 않습니다');
+  peerSend(tp,{k:'gv',b,n,to:tp.name},true);
+  return sys(DEF[b].name+' '+n+'개를 '+tp.name+' 님에게 지급했습니다');
+ }
  const left=addItem(b,n);renderHotbar();saveInv();
  if(left===n)return sys('핫바와 가방이 가득 찼습니다');
  sys(DEF[b].name+' '+(n-left)+'개 지급'+(left?' (빈 칸이 부족해 '+left+'개는 못 받았습니다)':''));
-});
-cmd(['슈퍼블록','superblock'],0,'/슈퍼블록','슈퍼블록 얻기 (이쭈영, joon0824 전용)',()=>{
- if(!superOk(net.name))return sys('슈퍼블록은 이쭈영, joon0824 님만 사용할 수 있습니다');
- const b=findBlock('슈퍼블록');hotbar[P.sel]=b;hotN[P.sel]=STK[b]||1;renderHotbar();sys((P.sel+1)+'번 칸에 슈퍼블록 지급');
 });
 cmd(['setblock','블록설치'],1,'/setblock <x> <y> <z> <블록>','블록 하나 설치/제거 (공기 = 블록 없애기, ~ = 내 위치)',a=>{
  if(a.length<4)return sys('사용법: /setblock x y z 블록');
