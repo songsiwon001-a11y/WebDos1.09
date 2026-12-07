@@ -3276,7 +3276,7 @@ function peerMsg(p,s){
    const n=bkey(m.n),on=m.on?1:0;if(!n)break;
    if(!applyBan(n,on,fin(m.t)?m.t:Date.now(),lvOf(p.name)))break;
    if(on){if(n===bkey(net.name))kickMe(p.name);else{const q=peerByName(n);if(q)banPeer(q,false)}}
-   else if(!m.s)chatAdd('',n+' 님의 차단이 해제되었습니다','sys');
+   else{resetRetry();if(!m.s)chatAdd('',n+' 님의 차단이 해제되었습니다','sys')}
   }break;
   case 'ed':endDefeated=true;try{localStorage.setItem('wc_edd_'+ROOM,'1')}catch(e){}break;
   case 'dh':{let a=animals.get(m.id);if(!a){a={id:m.id,type:'dragon',own:true,x:m.x,y:m.y,z:m.z,vx:0,vy:0,vz:0,yaw:m.yaw,tx:m.x,ty:m.y,tz:m.z,tyaw:m.yaw,owner:'',sit:false,walk:0,spd:0,ai:{t:0,dx:0,dz:0},panic:0,hp:m.hp,nat:false,ground:false,seen:mono(),fdx:0,fdz:0};animals.set(a.id,a)}a.own=true;a.hp=m.hp;a.mode=m.mode;a.ph=m.ph;a.mt=m.mt}break;
@@ -3393,6 +3393,7 @@ function banPeer(p,send){ // 차단된 사람과의 연결 끊기 (음성도 함
  if(send){const r=banRec.get(bkey(p.name));peerSend(p,{k:'bn',n:bkey(p.name),on:1,t:r?r[1]:Date.now()},true)}
  setTimeout(()=>{if(peers.get(p.id)===p){peerDown(p,'banned');net.retry[p.id]=mono()+6e5}},400);
 }
+function resetRetry(){for(const k in net.retry)net.retry[k]=0}
 function kickMe(by){if(state!=='play'&&state!=='queue')return;toast('🚫 이 닉네임은 영구 차단되었습니다 ('+by+')',6000);leaveGame()}
 const sys=t=>chatAdd('',t,'sys');
 const peerByName=n=>{n=String(n||'').toLowerCase();return [...peers.values()].find(p=>p.open&&String(p.name).toLowerCase()===n)};
@@ -3664,10 +3665,10 @@ cmd(['ban','밴','차단'],1,'/ban <닉>','닉네임 영구 차단 (접속 중�
  const p=peerByName(n);if(p)banPeer(p,false);
  sys(n+' 님을 영구 차단했습니다  (해제: /unban '+n+')');
 });
-cmd(['unban','언밴','차단해제','pardon'],1,'/unban <닉>','영구 차단 해제',a=>{
+cmd(['unban','pardon','언밴','차단해제'],1,'/unban <닉>  (= /pardon)','영구 차단 해제 (마인크래프트식 /pardon 도 가능)',a=>{
  const n=bkey(a[0]);if(!n)return sys('사용법: /unban 닉네임');
  if(!isBanned(n))return sys(n+' 님은 차단 목록에 없습니다');
- const t=localBan(n,0);netBroadcast({k:'bn',n,on:0,t},true);
+ const t=localBan(n,0);netBroadcast({k:'bn',n,on:0,t},true);resetRetry();
  sys(n+' 님의 차단을 해제했습니다');
 });
 cmd(['banlist','밴목록','차단목록'],1,'/banlist','차단된 닉네임 목록',()=>{
@@ -5623,7 +5624,7 @@ function readNick(){
 async function startSolo(){if(startSolo.b)return;startSolo.b=1;try{readNick();await setWorldMode('solo');if(state==='title')enterGame()}finally{startSolo.b=0}}
 $('bSolo').onclick=()=>openSel('solo');
 async function startMulti(){
- if(isBanned(readNick()))return toast('🚫 이 닉네임은 이 방에서 영구 차단되었습니다',3500);
+ readNick(); // 로컬 차단 기록만 보고 막지 않음: 접속해야 어드민이 보내는 최신 기록(언밴)을 받을 수 있고, 아직 차단 중이면 접속 직후 추방됨
  if(state!=='title')return;
  state='queue';showOv('ovTitle',false);showOv('ovQueue',true);$('bQSolo').style.display='none';
  $('qMsg').textContent='접속하는 중…';$('qList').textContent='';
