@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>중계 통화 앱</title>
+  <style>
+    body { font-family: sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
+    .card { background: #1f2937; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    .row { display: flex; gap: 8px; margin-top: 8px; }
+    select, input { flex: 1; padding: 10px 12px; border-radius: 10px; border: none; background: #374151; color: #fff; font-size: 15px; }
+    button { padding: 10px 14px; border-radius: 10px; border: none; font-size: 15px; font-weight: bold; cursor: pointer; }
+    .btn-save { background: #4b5563; color: #fff; }
+    .btn-call { background: #2563eb; color: #fff; }
+    .btn-ans { width: 100%; background: #16a34a; color: #fff; margin-bottom: 8px; padding: 12px; }
+    .btn-end { width: 100%; background: #dc2626; color: #fff; padding: 12px; }
+    .member { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #374151; }
+    .member:last-child { border-bottom: none; }
+    .tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #1e3a8a; color: #93c5fd; margin-left: 6px; }
+    .status { font-size: 15px; color: #93c5fd; margin-bottom: 10px; }
+    .my-info { font-size: 14px; color: #6ee7b7; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>내 기기 번호 (1001~1004 가족 전용)</h2>
+    <div class="my-info" id="myBadge">서버 접속 중...</div>
+    <div class="row">
+      <select id="familySelect" onchange="selectFamilyExt()">
+        <option value="">일반 접속 (1005~ 자동 배정)</option>
+        <option value="1001">1001 - 김하준 (가족 전용)</option>
+        <option value="1002">1002 - 윤희정 (가족 전용)</option>
+        <option value="1003">1003 - 김형기 (가족 전용)</option>
+        <option value="1004">1004 - 김하엘 (가족 전용)</option>
+      </select>
+    </div>
+    <div class="row">
+      <input id="nameInput" placeholder="표시 이름 변경 (선택)" />
+      <button class="btn-save" onclick="updateName()">저장</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="status" id="statusText">대기 중 (중앙 중계기 연결됨)</div>
+    <button class="btn-ans" id="btnAnswer" style="display:none;" onclick="answerCall()">전화 받기</button>
+    <button class="btn-end" id="btnHangup" style="display:none;" onclick="hangupCall()">통화 종료</button>
+  </div>
+
+  <div class="card">
+    <h2>접속 중인 기기 목록</h2>
+    <div id="memberList"><div style="color:#9ca3af;font-size:14px;">접속자를 불러오는 중...</div></div>
+  </div>
+
+<script>
+  const SAMPLE_RATE = 8000;
+  let myExt = null;
+  let audioCtx = null;
+  let mediaStream = null;
+  let processor = null;
+  let currentState = "idle";
+
+  async function joinServer(preferredExt = "") {
+    const savedName = localStorage.getItem("relay_name") || "";
+    document.getElementById("nameInput").value = savedName;
+    const res = await fetch("/api/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ext: preferredExt, name: savedName })
+    });
+    const data = await res.json();
+    myExt = data.ext;
+    const tag = data.reserved ? " [가족 전용]" : " [일반 번호]";
+    document.getElementById("myBadge").textContent = `내 번호: ${myExt} (${data.name})${tag}`;
+  }
+
+  async function selectFamilyExt() {
+    const chosen = document.getElementById("familySelect").value;
+    await joinServer(chosen);
+  }
+
+  async function updateName() {
+    if (!myExt) return;
+    const name = document.getElementById("nameInput").value.trim();
+    if (!name) return;
+    localStorage.setItem("relay_name", name);
+    await fetch("/api/rename", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ext: myExt, name })
+    });
+  }
+
+  async function startAudioRelay() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SAMPLE_RATE });
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const source = audioCtx.createMediaStreamSource(mediaStream);
+    processor = audioCtx.createScriptProcessor(1024, 1, 1);
+
+    processor.onaudioprocess = (e) => {
+      if (currentState !== "in_call" || !myExt) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const pcm16 = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i++) {
+        const s = Math.max(-1, Math.min(1, input[i]));
+        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      const bytes = new Uint8Array(pcm16.buffer);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+
+      fetch("/api/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ext: myExt, chunk: btoa(bin) })
+      }).catch(() => {});
+    };
+
+    source.connect(processor);
+    processor.connect(audioCtx.destination);
+  }
+
+  function stopAudioRelay() {
+    if (processor) { processor.disconnect(); processor = null; }
+    if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  }
+
+  function playRelayedChunks(chunks) {
+    if (!audioCtx || !chunks.length) return;
+    chunks.forEach(b64 => {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const pcm16 = new Int16Array(bytes.buffer);
+      const buf = audioCtx.createBuffer(1, pcm16.length, SAMPLE_RATE);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < pcm16.length; i++) ch[i] = pcm16[i] / 32768.0;
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start();
+    });
+  }
+
+  async function makeCall(toExt) {
+    if (!myExt) return;
+    const res = await fetch("/api/call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from: myExt, to: toExt })
+    });
+    const data = await res.json();
+    if (!res.ok) alert(data.error || "발신 실패");
+  }
+
+  async function answerCall() {
+    await startAudioRelay();
+    await fetch("/api/answer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ext: myExt })
+    });
+  }
+
+  async function hangupCall() {
+    stopAudioRelay();
+    await fetch("/api/hangup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ext: myExt })
+    });
+  }
+
+  async function pollServer() {
+    if (!myExt) return;
+    try {
+      const res = await fetch(`/api/poll?ext=${myExt}`);
+      const data = await res.json();
+      if (data.rejoin) {
+        await joinServer(document.getElementById("familySelect").value);
+        return;
+      }
+
+      currentState = data.state;
+      const statusEl = document.getElementById("statusText");
+      const btnAns = document.getElementById("btnAnswer");
+      const btnEnd = document.getElementById("btnHangup");
+
+      if (data.state === "idle") {
+        statusEl.textContent = "대기 중 (중앙 중계기 연결됨)";
+        btnAns.style.display = "none";
+        btnEnd.style.display = "none";
+        stopAudioRelay();
+      } else if (data.state === "ringing_out") {
+        statusEl.textContent = `${data.peer_name} (${data.peer}) 호출 중...`;
+        btnAns.style.display = "none";
+        btnEnd.style.display = "block";
+      } else if (data.state === "ringing_in") {
+        statusEl.textContent = `${data.peer_name} (${data.peer}) 에게서 전화가 왔습니다!`;
+        btnAns.style.display = "block";
+        btnEnd.style.display = "block";
+      } else if (data.state === "in_call") {
+        statusEl.textContent = `${data.peer_name} (${data.peer}) 와 중앙 중계 통화 중`;
+        btnAns.style.display = "none";
+        btnEnd.style.display = "block";
+        await startAudioRelay();
+        playRelayedChunks(data.audio_chunks || []);
+      }
+
+      const listEl = document.getElementById("memberList");
+      const entries = Object.entries(data.users).filter(([ext]) => ext !== myExt);
+      if (entries.length === 0) {
+        listEl.innerHTML = `<div style="color:#9ca3af;font-size:14px;">현재 다른 접속자가 없습니다.</div>`;
+      } else {
+        listEl.innerHTML = "";
+        for (const [ext, info] of entries) {
+          const row = document.createElement("div");
+          row.className = "member";
+          const famTag = info.reserved ? `<span class="tag">가족 전용</span>` : "";
+          row.innerHTML = `
+            <div><strong>${info.name}</strong> <span style="color:#9ca3af;font-size:13px;">(${ext})</span>${famTag}</div>
+            <button class="btn-call" onclick="makeCall('${ext}')">전화</button>
+          `;
+          listEl.appendChild(row);
+        }
+      }
+    } catch (e) {
+      document.getElementById("statusText").textContent = "중계 서버 재연결 중...";
+    }
+  }
+
+  (async () => {
+    await joinServer("");
+    setInterval(pollServer, 250);
+  })();
+</script>
+</body>
+</html>
