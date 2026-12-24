@@ -514,7 +514,10 @@ def('뼈',BONE_T,BONE_T,BONE_T,{item:1,bone:1,solid:false,icon:BONE_T});
 
 /* ---- 슈퍼블록: 빨강+검정 체크무늬. 명령어(/슈퍼블록)로만 얻고, 이쭈영 · joon0824 만 설치/부수기 가능 ---- */
 const SUPERS=['joon0824','이쭈영'];
-const superOk=n=>SUPERS.includes(bkey(n));
+const ADMINS=new Set(); // /어드민 으로 joon0824 와 같은 권한을 받은 닉네임
+try{for(const n of JSON.parse(localStorage.getItem('wc_adm_'+ROOM)||'[]'))if(typeof n==='string'&&n)ADMINS.add(n)}catch(e){}
+const saveAdmins=()=>{try{localStorage.setItem('wc_adm_'+ROOM,JSON.stringify([...ADMINS]))}catch(e){}};
+const superOk=n=>SUPERS.includes(bkey(n))||ADMINS.has(bkey(n));
 // /슈퍼블록가능 <닉> 으로 '부수기'만 허용된 사람 (설치/지급은 불가). 이 브라우저에 저장 + 접속자끼리 P2P 동기화
 const superBreakers=new Set();
 try{const r=JSON.parse(localStorage.getItem('wc_sbreak_'+ROOM)||'[]');if(Array.isArray(r))for(const n of r)if(typeof n==='string'&&n)superBreakers.add(n)}catch(e){}
@@ -530,11 +533,11 @@ function sbParseV(v){if(typeof v!=='string'||v.slice(0,3)!=='SB|')return null;co
 const sbRec=(x,y,z)=>sbParseV(fdGet(x,y,z));
 const sbPack=(o,a)=>{let t='SB|'+sbClean(o)+'|',l=[];for(const n of a){if(!n||l.includes(n))continue;if((t+l.concat(n).join(',')).length>290)break;l.push(n)}return t+l.join(',')};
 function canEditSuper(name,x,y,z){
- const n=sbClean(name);if(n===OWNER)return true;
+ const n=sbClean(name);if(lvOf(n)>=3)return true;
  const r=sbRec(x,y,z);if(!r)return superOk(n);
  return r.o===n||r.a.includes(n);
 }
-const canOwnSuper=(name,x,y,z)=>{const n=sbClean(name);if(n===OWNER)return true;const r=sbRec(x,y,z);return r?r.o===n:superOk(n)};
+const canOwnSuper=(name,x,y,z)=>{const n=sbClean(name);if(lvOf(n)>=3)return true;const r=sbRec(x,y,z);return r?r.o===n:superOk(n)};
 function sbIsSuper(x,y,z){const b=getBlock(x,y,z);return !!(b&&DEF[b]&&DEF[b].cmdonly)}
 function sbGroup(x,y,z){ // 붙어 있는 슈퍼블록 전체 (최대 3000개)
  const out=[],seen=new Set([lkKey(x,y,z)]),st=[[x,y,z]];
@@ -552,7 +555,7 @@ function sbOnPlace(x,y,z){ // 새로 설치한 슈퍼블록: 붙은 그룹이 �
  fdSet(x,y,z,sbPack(net.name,[]));
 }
 function sbMayWrite(sender,x,y,z,nv){ // 다른 접속자가 보낸 슈퍼블록 기록 변경이 허용되는지
- const old=sbRec(x,y,z),n=sbClean(sender);if(n===OWNER)return true;
+ const old=sbRec(x,y,z),n=sbClean(sender);if(lvOf(n)>=3)return true;
  if(old){if(nv==null)return canEditSuper(sender,x,y,z);return old.o===n}
  const nr=sbParseV(nv);return !!nr&&(superOk(n)||nr.o===n||nr.a.includes(n));
 }
@@ -2334,12 +2337,15 @@ function stepPlayer(dt,mv){ // mv: {f,s,jump,down,sprint}
  let wx=(-sp)*mv.f+cp*mv.s,wz=(-cp)*mv.f+(-sp)*mv.s;const l=Math.hypot(wx,wz);if(l>1){wx/=l;wz/=l}
  const feet=getBlock(Math.floor(P.x),Math.floor(P.y+.2),Math.floor(P.z)),head=getBlock(Math.floor(P.x),Math.floor(P.y+1.4),Math.floor(P.z));
  P.inWater=inWaterAt(P.x,P.y+.2,P.z)||inWaterAt(P.x,P.y+1.4,P.z);const onLad=!P.fly&&(LAD[feet]||LAD[head]);
- const sneak=!P.fly&&mv.down&&!onLad&&!P.inWater;P.sneak=sneak;if(!P.gl&&mv.jump&&P.vy<-1&&!P.ground&&!P.fly&&!P.inWater&&!onLad&&armEly())P.gl=true;if(P.gl&&(P.ground||P.fly||P.inWater||onLad||!armEly()))P.gl=false;const gl=!!P.gl;let spd=P.fly?(mv.sprint?18:9):(sneak?1.35:(mv.sprint?5.8:4.3));if(P.inWater&&!P.fly)spd*=.6;spd*=SPDM*armSpd();
+ const sneak=!P.fly&&mv.down&&!onLad&&!P.inWater;P.sneak=sneak;if(!P.gl&&mv.jump&&P.vy<-1&&!P.ground&&!P.fly&&!P.inWater&&!onLad&&armEly())P.gl=true;if(P.gl&&(P.ground||P.fly||P.inWater||onLad||!armEly()))P.gl=false;const gl=!!P.gl;if(!gl){P.gs=null;P.fwT=0}let spd=P.fly?(mv.sprint?18:9):(sneak?1.35:(mv.sprint?5.8:4.3));if(P.inWater&&!P.fly)spd*=.6;spd*=SPDM*armSpd();
  const tx=wx*spd,tz=wz*spd,ac=Math.min(1,dt*(P.ground||P.fly?14:3.5));
  P.vx+=(tx-P.vx)*ac;P.vz+=(tz-P.vz)*ac;
  if(P.fly){const ty=((mv.jump?1:0)-(mv.down?1:0))*(mv.sprint?14:8);P.vy+=(ty-P.vy)*Math.min(1,dt*10)}
  else if(onLad){P.vy=mv.jump?3.6:(mv.down?-4:0)}
- else if(gl){const f=fwdOf(cam.yaw,cam.pitch),lt=Math.min(1,dt*2.5),V=P.fwT>0?34:16;P.fwT=Math.max(0,(P.fwT||0)-dt);P.vx+=(f[0]*V-P.vx)*lt;P.vz+=(f[2]*V-P.vz)*lt;P.vy+=((f[1]*V*.8-1.4)-P.vy)*Math.min(1,dt*3)}
+ else if(gl){ // 활강: 폭죽이 없으면 위로 못 오르고, 내려갈수록 빨라짐
+  const f=fwdOf(cam.yaw,cam.pitch),sp3=Math.hypot(P.vx,P.vy,P.vz);let v=P.gs==null?Math.min(sp3,20):Math.min(P.gs,sp3+4);
+  const boost=P.fwT>0;if(boost){v=36;P.fwT=Math.max(0,P.fwT-dt)}else v=clamp(v+(-f[1]*22-(v-9)*.35)*dt,0,40);
+  P.gs=v;P.vx=f[0]*v;P.vz=f[2]*v;const sink=boost?0:1.4+Math.max(0,8-v)*.6;P.vy+=(f[1]*v-sink-P.vy)*Math.min(1,dt*5)}
  else if(P.inWater){P.vy-=9*dt;P.vy*=Math.pow(.15,dt);if(mv.jump)P.vy=Math.min(P.vy+30*dt,3.6)}
  else{P.vy-=28*dt;if(P.vy<-40)P.vy=-40;if(mv.jump&&P.ground){P.vy=8.6*armJump();P.ground=false}}
  const wasG=P.ground;P.ground=false;
@@ -3203,7 +3209,7 @@ function peerMsg(p,s){
     p.tx=clamp(m.x,0,WORLD);p.ty=clamp(m.y,-10,WH+50);p.tz=clamp(m.z,0,WORLD);p.tyaw=m.r;p.tpitch=clamp(m.p,-1.6,1.6);p.held=(m.b|0)>0&&(m.b|0)<=NB?m.b|0:0;p.sneak=!!m.sn;p.ar=[0,1,2,3].map(i=>{const b=Array.isArray(m.ar)?m.ar[i]|0:0;return b>0&&b<=NB&&DEF[b].armor===i?b:0});p.pose=(m.po===1||m.po===2||m.po===3)?m.po:0;p.bf=(m.bf|0)&3;{const em=(m.em|0)>=1&&(m.em|0)<=EMO_N?m.em|0:0;if(em!==p.em){p.em=em;p.emT=tNow()}}
     if(!p.has){p.rx_=p.tx;p.ry=p.ty;p.rz=p.tz;p.yaw=p.tyaw;p.pitch=p.tpitch;p.has=true}
    }break;
-  case 'hi':p.name=cleanName(m.n)||'PLAYER';seenNames.add(String(p.name).toLowerCase());p.mt=fin(m.mt)?m.mt:0;
+  case 'hi':p.name=cleanName(m.n)||'PLAYER';seenNames.add(String(p.name).toLowerCase());if(bkey(net.name)===OWNER)sendAdmins(p);p.mt=fin(m.mt)?m.mt:0;
    if(isBanned(p.name)){banPeer(p,true);break} // 차단된 닉네임은 즉시 연결 종료
    if(myRole()>=1)for(const [bn,r] of banRec)peerSend(p,{k:'bn',n:bn,on:r[0],t:r[1],s:1},true); // 새로 온 사람에게 차단 기록 전달
    if(!p.hiDone){p.hiDone=true;chatAdd('',p.name+' 님이 들어왔습니다','sys');
@@ -3246,7 +3252,10 @@ function peerMsg(p,s){
    if(!n||n===OWNER||typeof lv!=='number'||lv<0||lv>3||lv%1)break;
    if(canSetRole(lvOf(p.name),lvOf(n),lv)){setRole(n,lv);if(!m.s&&n===String(net.name).toLowerCase())chatAdd('',lv?RNAME[lv]+' 권한이 부여되었습니다':'관리자 권한이 해제되었습니다','sys')}
   }break;
-  case 'rf':if(lvOf(p.name)>=3)reloadSelf(p.name+' 님이 업데이트를 위해 새로고침합니다',2000);break;
+  case 'adm':{if(bkey(p.name)!==OWNER||!Array.isArray(m.l))break;const me=bkey(net.name),was=ADMINS.has(me);
+    ADMINS.clear();for(const n of m.l.slice(0,100))if(typeof n==='string'&&n)ADMINS.add(bkey(n));saveAdmins();
+    if(was!==ADMINS.has(me))sys(was?'어드민이 해제되었습니다':'어드민이 되었습니다. joon0824 의 명령어를 모두 쓸 수 있어요 (/help)')}break;
+   case 'rf':if(lvOf(p.name)>=3)reloadSelf(p.name+' 님이 업데이트를 위해 새로고침합니다',2000);break;
   case 'say':if(lvOf(p.name)>=1){const t=sayClean(m.t);if(t&&(!m.to||String(m.to).toLowerCase()===String(net.name).toLowerCase()))showNotice(t,p.name,!!m.to)}break;
   case 'gv':{ // /give 로 다른 사람이 아이템을 보내옴 (joon0824 만 가능)
    if(lvOf(p.name)<3)break;
@@ -3368,7 +3377,7 @@ const OWNER='joon0824',RNAME=['플레이어','어드민','슈퍼어드민','소�
 const roles=new Map(); // 소유자(joon0824) 외에 권한을 받은 닉네임(소문자) -> 1~3
 
 const saveRoles=()=>{try{localStorage.setItem('wc_roles_'+ROOM,JSON.stringify([...roles]))}catch(e){}};
-const lvOf=n=>{n=cleanName(n).toLowerCase();return n===OWNER?3:0}; // joon0824 외에는 어드민/슈퍼어드민/소유자 없음
+const lvOf=n=>{n=cleanName(n).toLowerCase();return n===OWNER||ADMINS.has(n)?3:0}; // joon0824 와 /어드민 받은 사람
 const myRole=()=>lvOf(net.name);
 const isOwner=()=>myRole()>=3;
 const canSetRole=(sl,cur,lv)=>sl>=3||(sl>=2&&lv<2&&cur<2); // 소유자: 전부 / 슈퍼어드민: 어드민 부여·해제만
@@ -3440,6 +3449,14 @@ function tpTick(){
  ui='tpq';showOv('ovTp',true);if(document.pointerLockElement)document.exitPointerLock();
 }
 function cmd(names,lv,use,desc,run){const o={names,lv,use,desc,run};CLIST.push(o);for(const n of names)CMDS[n]=o;return o}
+const sendAdmins=p=>peerSend(p,{k:'adm',l:[...ADMINS]},true);
+function setAdmin(a,on){
+ if(bkey(net.name)!==OWNER)return sys('어드민 지정/해제는 joon0824 만 할 수 있습니다');
+ const n=bkey(a.join(' '));if(!n)return sys('사용법: /'+(on?'어드민':'어드민해제')+' <플레이어닉>');
+ if(n===OWNER)return sys('joon0824 는 항상 소유자입니다');
+ on?ADMINS.add(n):ADMINS.delete(n);saveAdmins();for(const p of peers.values())if(p.open)sendAdmins(p);
+ sys(n+(on?' 님이 joon0824 의 명령어를 모두 쓸 수 있게 되었습니다':' 님의 어드민을 해제했습니다'));
+}
 function runCommand(raw){
  const a=raw.slice(1).trim().split(/\s+/),name=(a.shift()||'').toLowerCase(),c=CMDS[name];
  if(!c||!Object.prototype.hasOwnProperty.call(CMDS,name))return sys('알 수 없는 명령어입니다: /'+name+'  (/help 로 목록 확인)');
@@ -3647,6 +3664,8 @@ cmd(['fill','채우기'],2,'/fill <x1 y1 z1 x2 y2 z2> <블록>','영역을 블�
  for(const p of peers.values())if(p.open)streamEdits(p,list);
  sys(list.length+'칸을 '+(b?DEF[b].name:'공기')+'(으)로 바꿨습니다');
 });
+cmd(['어드민','admin'],3,'/어드민 <플레이어닉>','joon0824 의 명령어를 그대로 쓸 수 있게 지정 (joon0824 전용)',a=>setAdmin(a,true));
+cmd(['어드민해제','unadmin'],3,'/어드민해제 <플레이어닉>','어드민 해제 (joon0824 전용)',a=>setAdmin(a,false));
 cmd(['tphere','소환'],2,'/tphere <닉>','접속자를 내 위치로 소환 (상대가 가운데 버튼으로 허용해야 함)',a=>{const p=peerByName(a[0]);if(!p)return sys('그런 접속자가 없습니다');TPSUM.set(p.id,mono());peerSend(p,{k:'tpq',h:1,x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2)},true);sys(p.name+' 님에게 소환 요청을 보냈습니다 — 상대가 허용 버튼을 누르길 기다리는 중 (60초)')});
 function grant(a,lv){
  const n=cleanName(a[0]||'').toLowerCase();if(!n)return sys('사용법: /'+(lv?RNAME[lv]:'강등')+' 대상자닉네임');
@@ -3732,7 +3751,21 @@ function drawFirstArm(){
  }
  g.restore();
 }
-function renderHotbar(){renderArm();
+/* ---- 왼손: F 키(또는 왼손 칸 터치)로 선택한 핫바 칸과 맞바꿈 ---- */
+function offSwap(){const b=hotbar[P.sel]|0,n=hotN[P.sel]|0;hotbar[P.sel]=P.off|0;if(P.off)hotN[P.sel]=P.offN;P.off=b;P.offN=b?n:0}
+function swapHands(){offSwap();renderHotbar();saveInv()}
+function useOffhand(rep){ // 오른손이 비어 있으면 왼손의 것을 사용
+ if(hotbar[P.sel]||!P.off)return false;offSwap();try{placeBlock(rep)}finally{offSwap();renderHotbar()}return true}
+function renderOff(){
+ let h=$('offHand');if(!h){h=document.createElement('div');h.id='offHand';
+  h.style.cssText='position:fixed;left:8px;bottom:90px;width:76px;height:120px;z-index:4;cursor:pointer';
+  h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();if(state==='play'&&!ui)swapHands()};document.body.appendChild(h)}
+ h.textContent='';h.style.display=state==='play'&&!ui?'block':'none';
+ const arm=document.createElement('div');arm.style.cssText='position:absolute;left:8px;bottom:-24px;width:34px;height:96px;background:#c6906c;border:3px solid #8a5f43;border-top:30px solid #c6906c;transform:rotate(28deg)';h.appendChild(arm);
+ if(P.off){const c=iconCanvas(P.off,56);c.style.cssText='position:absolute;left:18px;top:0;width:56px;height:56px';h.appendChild(c);cntBadge(h,P.offN);h.title='왼손: '+DEF[P.off].name}else h.title='왼손 (F)';
+}
+setInterval(()=>{const h=$('offHand'),show=state==='play'&&!ui;if(show!==!!(h&&h.style.display!=='none'))renderOff()},200);
+function renderHotbar(){renderArm();renderOff();
  const h=$('hot');h.textContent='';
  hotbar.forEach((b,i)=>{const s=document.createElement('div');s.className='slot'+(i===P.sel?' sel':'');s.appendChild(iconCanvas(b));const n=document.createElement('i');n.textContent=i+1;s.appendChild(n);cntBadge(s,hotN[i]);
   s.onclick=()=>selectSlot(i);h.appendChild(s)});
@@ -4006,9 +4039,9 @@ function pickServer(sv){
 const invKey=()=>'wc_inv2_'+ROOM+'_'+bkey(net.name||'player');
 function saveInv(){
  if(state!=='play')return;
- try{localStorage.setItem(invKey(),JSON.stringify({h:hotbar.slice(),hn:hotN.slice(),in:invN.slice(),s:P.sel,i:inv.slice(),a:ARM.slice(),v:[P.hp,P.food]}))}catch(e){}
+ try{localStorage.setItem(invKey(),JSON.stringify({h:hotbar.slice(),hn:hotN.slice(),in:invN.slice(),s:P.sel,i:inv.slice(),a:ARM.slice(),o:[P.off|0,P.offN|0],v:[P.hp,P.food]}))}catch(e){}
 }
-function loadInv(){inv.fill(0);hotbar.fill(0);ARM.fill(0);P.sel=0;
+function loadInv(){inv.fill(0);hotbar.fill(0);ARM.fill(0);P.sel=0;P.off=0;P.offN=0;
  try{
   const d=JSON.parse(localStorage.getItem(invKey())||'null');if(!d||!Array.isArray(d.h))return;
   for(let i=0;i<9;i++){
@@ -4018,7 +4051,7 @@ function loadInv(){inv.fill(0);hotbar.fill(0);ARM.fill(0);P.sel=0;
    if(b===B_BED&&myRole()<1)continue;
    hotbar[i]=b;hotN[i]=cntLoad(d.hn,i,b);
   }
-  P.sel=clamp(d.s|0,0,8);if(SVMODE&&Array.isArray(d.v)){P.hp=clamp(d.v[0]|0,1,20);P.food=clamp(d.v[1]|0,0,20)}if(Array.isArray(d.a))for(let s=0;s<4;s++){const b=d.a[s]|0;ARM[s]=(b>0&&b<=NB&&DEF[b].armor===s)?b:0}
+  P.sel=clamp(d.s|0,0,8);if(Array.isArray(d.o)){const b=d.o[0]|0;if(b>0&&b<=NB&&b!==B_WATER&&!DEF[b].hide&&!(b===B_BED&&myRole()<1)&&!(DEF[b].cmdonly&&!superOk(net.name))){P.off=b;P.offN=Math.max(1,d.o[1]|0)}}if(SVMODE&&Array.isArray(d.v)){P.hp=clamp(d.v[0]|0,1,20);P.food=clamp(d.v[1]|0,0,20)}if(Array.isArray(d.a))for(let s=0;s<4;s++){const b=d.a[s]|0;ARM[s]=(b>0&&b<=NB&&DEF[b].armor===s)?b:0}
   if(Array.isArray(d.i))for(let i=0;i<27;i++){const b=d.i[i]|0;if(b>0&&b<=NB&&b!==B_WATER&&!DEF[b].hide&&!(b===B_BED&&myRole()<1)&&!(DEF[b].cmdonly&&!superOk(net.name))){inv[i]=b;invN[i]=cntLoad(d.in,i,b)}}
  }catch(e){}
 }
@@ -4170,7 +4203,8 @@ document.addEventListener('keydown',e=>{
  if(e.code==='Escape'&&(ui==='pal'||ui==='map')){ui==='pal'?togglePal(false):toggleMap(false);return}
  if(ui==='pal'&&/^Digit[1-9]$/.test(e.code)){selectSlot(+e.code.slice(5)-1);renderPalHot();return}
  if(ui)return;
- if(e.code==='KeyQ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){throwItem();return}
+ if(e.code==='KeyF'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){swapHands();return}
+  if(e.code==='KeyQ'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){throwItem();return}
  if(e.repeat&&e.code!=='KeyW')return;
  keys[e.code]=true;
  if(e.code==='KeyT'||e.code==='Slash'){e.preventDefault();openChat(e.code==='Slash'?'/':'');return}
@@ -4193,7 +4227,7 @@ cv.addEventListener('mousedown',e=>{
  if(state!=='play'||ui)return;
  if(!locked&&!isTouch){lockPointer();return}
  if(e.button===0){hitOrBreak();hold.b=1;hold.t=.28}
- else if(e.button===2){if(!useAnimal()&&!useBlock())placeBlock();hold.p=1;hold.t=.28}
+ else if(e.button===2){if(!useAnimal()&&!useBlock()&&!useOffhand())placeBlock();hold.p=1;hold.t=.28}
  else if(e.button===1){pickBlock();e.preventDefault()}
 });
 /* 마우스를 뗀 신호(mouseup)가 창 밖 · TV 화면(iframe) · 창 전환 · ESC 등으로 사라져도 '계속 누름' 이 남지 않게 여러 방법으로 풀어 준다 */
@@ -4232,7 +4266,7 @@ if(isTouch){
  const btn=(id,dn,up)=>{const b=$(id);b.addEventListener('touchstart',e=>{e.preventDefault();if(state==='play'&&(!ui||id==='tbPal'||id==='tbMap'))dn()},{passive:false});if(up){b.addEventListener('touchend',up);b.addEventListener('touchcancel',up)}};
  btn('tbJump',()=>{keys.Space=true;const now=mono();if(now-lastSpace<300&&!SVMODE){P.fly=!P.fly;toast(P.fly?'비행 모드 ON':'비행 모드 OFF',1200)}lastSpace=now},()=>{keys.Space=false});
  btn('tbBreak',()=>{hitOrBreak();hold.b=1;hold.t=.3},()=>{hold.b=0});
- btn('tbPlace',()=>{if(!useAnimal()&&!useBlock())placeBlock();hold.p=1;hold.t=.3},()=>{hold.p=0});
+ btn('tbPlace',()=>{if(!useAnimal()&&!useBlock()&&!useOffhand())placeBlock();hold.p=1;hold.t=.3},()=>{hold.p=0});
  btn('tbPal',()=>togglePal());
  btn('tbChat',()=>{if(state==='play'&&!ui)openChat()});
  btn('tbMap',()=>toggleMap());
@@ -5288,7 +5322,7 @@ function useBucket(d){
 }
 function fireworkUse(){
  if(!P.gl)return toast('겉날개를 입고 공중에서 점프로 활강한 뒤 쓰세요',2200);
- const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*38;P.vy=f[1]*38;P.vz=f[2]*38;P.fwT=2;P.ground=false;
+ const f=fwdOf(cam.yaw,cam.pitch);P.vx=f[0]*38;P.vy=f[1]*38;P.vz=f[2]*38;P.gs=36;P.fwT=3;P.ground=false;
  fwBurst();fwFlash();sfx(.3,500);setTimeout(()=>sfx(.25,900),120);
  decSel();renderHotbar();saveInv();
 }
@@ -6649,7 +6683,7 @@ function frame(t){
    mv.f=(keys.KeyW?1:0)-(keys.KeyS?1:0)-joy.y;mv.s=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x;
    mv.jump=!!keys.Space;mv.down=!!(keys.ShiftLeft||keys.ShiftRight);mv.sprint=!!(keys.ControlLeft||keys.ControlRight||keys.sprintLock||touchSprint)&&mv.f>0;
    if(joy.a&&Math.hypot(joy.x,joy.y)>.95)mv.sprint=true;
-   hold.t-=dt;if(hold.t<=0){if(hold.b){hitOrBreak();hold.t=heldEnc()==='효율'?.07:.17}else if(hold.p){if(!usableAt()&&!animalTarget(4.5))placeBlock(true);hold.t=.2}}
+   hold.t-=dt;if(hold.t<=0){if(hold.b){hitOrBreak();hold.t=heldEnc()==='효율'?.07:.17}else if(hold.p){if(!usableAt()&&!animalTarget(4.5)&&!useOffhand(true))placeBlock(true);hold.t=.2}}
   }
   let rem=dt;while(rem>0){const s=Math.min(rem,.016);stepPlayer(s,mv);rem-=s}
   cam.x=P.x;cam.y=P.y+(P.sit?(P.sit.t==='bed'?.4:EYE-.45):(P.sneak?EYE-.3:EYE));cam.z=P.z;
