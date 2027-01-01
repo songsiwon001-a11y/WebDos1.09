@@ -8,45 +8,119 @@
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1526;color:#fff;font:16px system-ui,sans-serif}
   main{width:min(92vw,420px);padding:28px;border-radius:16px;background:#14233d;text-align:center}
   button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:8px;background:#2f7bff;color:#fff;font-size:16px;font-weight:700;cursor:pointer}
-  p{color:#9fb3d1;font-size:14px}
+  p{color:#9fb3d1;font-size:14px;line-height:1.5}
 </style>
 </head>
 <body>
 <main>
   <h1>🏎️ KartSim</h1>
-  <p id="msg">버튼을 누르면 HTML을 불러와 실행합니다.</p>
-  <button id="go">전체화면으로 게임 시작</button>
+  <p id="msg">GET·POST 등 여러 방식으로 동시 테스트 후<br>성공하는 1개 방식만 자동 실행합니다.</p>
+  <button id="go">전체화면으로 자동 연결 시작</button>
 </main>
 <script>
 const MIRROR = "https://" + "new54skart.ktxsubway" + ".workers.dev/";
+
+function injectHooks(html, workingMethod) {
+  const inject = `
+    <base href="${MIRROR}">
+    <script>
+      (function() {
+        const M = "${MIRROR}";
+        const M_URL = new URL(M);
+        console.log("[KartSim] 채택된 연결 방식:", "${workingMethod}");
+
+        const fixUrl = (u) => {
+          if (typeof u !== "string") return u;
+          if (u.startsWith("data:") || u.startsWith("blob:")) return u;
+          try {
+            const parsed = new URL(u, M);
+            if (parsed.origin === location.origin || parsed.hostname === "kartweb.app") {
+              return M_URL.origin + parsed.pathname + parsed.search;
+            }
+          } catch (e) {}
+          return u;
+        };
+
+        const origFetch = window.fetch;
+        window.fetch = function(input, init) {
+          if (typeof input === "string") input = fixUrl(input);
+          else if (input instanceof Request) input = new Request(fixUrl(input.url), input);
+          return origFetch.call(this, input, init);
+        };
+
+        const origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+          return origOpen.call(this, method, fixUrl(url), ...rest);
+        };
+
+        const OrigWS = window.WebSocket;
+        window.WebSocket = function(url, protocols) {
+          let fixed = fixUrl(url).replace(/^http/, "ws");
+          return protocols ? new OrigWS(fixed, protocols) : new OrigWS(fixed);
+        };
+        window.WebSocket.prototype = OrigWS.prototype;
+      })();
+    <\/script>
+  `;
+  return html.includes("<head>")
+    ? html.replace("<head>", "<head>" + inject)
+    : inject + html;
+}
+
+async function tryRequest(name, url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok) throw new Error(name + " 실패 (" + res.status + ")");
+  const text = await res.text();
+  if (!text || text.length < 100) throw new Error(name + " 빈 응답");
+  return { name, html: text };
+}
 
 async function launch() {
   const msg = document.getElementById("msg");
   const btn = document.getElementById("go");
   btn.disabled = true;
-  msg.textContent = "HTML 데이터 받아오는 중…";
+  msg.textContent = "GET, POST, 쿼리 우회 등 모든 요청 동시 발신 중…";
 
   try {
     if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen().catch(() => {});
     }
 
-    const res = await fetch(MIRROR);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    let html = await res.text();
+    const controller = new AbortController();
+    const signal = controller.signal;
 
-    // 상대 경로(/site/..., ./assets/...)가 github.io가 아닌 워커 주소에서 불려오도록 <base> 삽입
-    const baseTag = `<base href="${MIRROR}">`;
-    html = html.includes("<head>")
-      ? html.replace("<head>", "<head>" + baseTag)
-      : baseTag + html;
+    // 여러 종류의 요청을 동시에 발신
+    const probes = [
+      tryRequest("GET (기본)", MIRROR, { method: "GET", signal }),
+      tryRequest("GET (캐시 우회)", MIRROR + "?t=" + Date.now(), { method: "GET", cache: "no-store", signal }),
+      tryRequest("POST (빈 본문)", MIRROR, { method: "POST", signal }),
+      tryRequest("POST (JSON)", MIRROR, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal
+      }),
+      tryRequest("POST (Form)", MIRROR, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "init=1",
+        signal
+      })
+    ];
+
+    // 가장 먼저 성공한 1개만 채택하고 나머지 요청은 즉시 취소
+    const winner = await Promise.any(probes);
+    controller.abort();
+
+    msg.textContent = `[${winner.name}] 연결 성공! 실행 중…`;
+    const finalHtml = injectHooks(winner.html, winner.name);
 
     document.open();
-    document.write(html);
+    document.write(finalHtml);
     document.close();
   } catch (e) {
     btn.disabled = false;
-    msg.textContent = "불러오기 실패: " + e.message;
+    msg.textContent = "모든 요청 방식이 차단되었거나 응답이 없습니다.";
   }
 }
 
