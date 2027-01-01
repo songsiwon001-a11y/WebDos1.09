@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KartSim 실행기</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1526;color:#fff;font:16px system-ui,sans-serif;overflow:hidden}
+  body{display:grid;place-items:center}
+  main{width:min(92vw,420px);padding:28px;border-radius:16px;background:#14233d;text-align:center}
+  button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:8px;background:#2f7bff;color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+  button.sub{background:#22344f;font-weight:400;font-size:14px}
+  p{color:#9fb3d1;font-size:14px}
+  iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:none;background:#000}
+</style>
+</head>
+<body>
+<main id="ui">
+  <h1>🏎️ KartSim</h1>
+  <p id="msg">워커 상태 확인 중…</p>
+  <button id="go">전체화면으로 게임 시작</button>
+  <button id="direct" class="sub">워커 없이 직접 접속</button>
+</main>
+<iframe id="frame" allow="fullscreen; gamepad; autoplay; clipboard-read; clipboard-write" allowfullscreen></iframe>
+<script>
+const MIRROR = "https://workers.dev";
+const ORIGIN = "https://kartweb.app";
+let targetUrl = MIRROR;
+
+async function alive(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try { await fetch(url, { mode: "no-cors", signal: ctl.signal }); return true; }
+  catch { return false; }
+  finally { clearTimeout(t); }
+}
+
+async function launch(url) {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch (e) {}
+  document.getElementById("ui").style.display = "none";
+  const frame = document.getElementById("frame");
+  frame.src = url;
+  frame.style.display = "block";
+}
+
+async function init() {
+  if (await alive(MIRROR)) {
+    targetUrl = MIRROR;
+    document.getElementById("msg").textContent = "워커 연결 준비 완료!";
+  } else {
+    targetUrl = ORIGIN;
+    document.getElementById("msg").textContent = "워커 응답 지연 (직접 접속으로 전환됨)";
+  }
+}
+
+document.getElementById("go").onclick = () => launch(targetUrl);
+document.getElementById("direct").onclick = () => launch(ORIGIN);
+init();
+</script>
+</body>
+</html>
