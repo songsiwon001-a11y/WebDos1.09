@@ -3,18 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>KartWeb Full-Resource Launcher</title>
+  <title>KartWeb Launcher</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    /* 기본 CSS 초기화 */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
     html, body {
       width: 100%;
       height: 100%;
       background-color: #090d16;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    /* 초기 시작 화면 */
+    /* 초기 시작 화면 (어두운 그라데이션 배경) */
     #start-screen {
       position: fixed;
       inset: 0;
@@ -25,37 +31,46 @@
       gap: 16px;
       background: radial-gradient(circle at center, #1e293b 0%, #090d16 100%);
       z-index: 9999;
+      padding: 1rem;
     }
-    #start-screen.hidden { display: none; }
 
+    #start-screen.hidden {
+      display: none;
+    }
+
+    /* 파란색 그라데이션 시작 버튼 */
     #start-btn {
       padding: 18px 42px;
       font-size: 20px;
       font-weight: 700;
-      color: #fff;
+      color: #ffffff;
       background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
       border: none;
       border-radius: 12px;
       cursor: pointer;
       box-shadow: 0 10px 25px rgba(37, 99, 235, 0.4);
-    }
-    #start-btn:disabled {
-      background: #475569;
-      cursor: wait;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
 
-    #status-text {
-      color: #94a3b8;
-      font-size: 14px;
+    #start-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 30px rgba(37, 99, 235, 0.55);
     }
 
-    /* 게임 화면 컨테이너 */
+    #start-btn:active {
+      transform: translateY(0);
+    }
+
+    /* 전체 화면 게임 컨테이너 */
     #game-container {
       width: 100vw;
       height: 100vh;
       display: none;
     }
-    #game-container.active { display: block; }
+
+    #game-container.active {
+      display: block;
+    }
 
     #game-frame {
       width: 100%;
@@ -67,137 +82,73 @@
 </head>
 <body>
 
+  <!-- 시작 화면 -->
   <div id="start-screen">
-    <button id="start-btn">전체 화면으로 게임 시작</button>
-    <div id="status-text">준비 완료</div>
+    <button id="start-btn" type="button">전체 화면으로 게임 시작</button>
   </div>
 
+  <!-- 게임 iframe 컨테이너 -->
   <div id="game-container">
     <iframe id="game-frame" allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"></iframe>
   </div>
 
   <script>
-    // 1. 설정: 원본 사이트 주소와 본인의 Cloudflare Worker 프록시 주소
-    const TARGET_ORIGIN = "https://kartweb.app"; 
-    const WORKER_PROXY  = "https://workers.dev"; // 본인의 워커 주소로 변경
+    /**
+     * [중요] 아래 WORKER_PROXY 주소를 본인의 Cloudflare Worker 주소로 변경하세요.
+     * 예: "https://my-kart-proxy.username.workers.dev"
+     */
+    const WORKER_PROXY = "https://workers.dev";
+    const LOAD_TIMEOUT_MS = 5000; // 5초 내에 iframe이 로드되지 않으면 직접 이동
 
     const startScreen   = document.getElementById('start-screen');
     const startBtn      = document.getElementById('start-btn');
-    const statusText    = document.getElementById('status-text');
     const gameContainer = document.getElementById('game-container');
     const gameFrame     = document.getElementById('game-frame');
 
+    let loadTimer = null;
+    let isLoaded = false;
+
     /**
-     * HTML 텍스트를 받아서 내부의 모든 CSS, JS, 이미지 경로를 찾아
-     * 워커 프록시(또는 원본 주소)를 통해 완벽히 로드되도록 변환하는 핵심 함수
+     * iframe 로드가 실패하거나 차단되었을 때 현재 창을 직접 이동시키는 폴백 함수
      */
-    async function fetchAndInjectAllResources(targetUrl) {
-      statusText.textContent = "HTML 및 CSS/JS 리소스 경로 분석 중...";
-
-      // 워커를 통해 원본 HTML 가져오기 (워커가 ?url= 파라미터 또는 경로 프록시를 지원한다고 가정)
-      // 만약 워커가 경로 자체를 미러링한다면 fetch(WORKER_PROXY) 로 변경하세요.
-      const fetchUrl = WORKER_PROXY.includes('?') 
-        ? `${WORKER_PROXY}${encodeURIComponent(targetUrl)}` 
-        : `${WORKER_PROXY}/?url=${encodeURIComponent(targetUrl)}`;
-
-      const response = await fetch(fetchUrl);
-      if (!response.ok) throw new Error(`HTML 로드 실패: ${response.status}`);
-      let html = await response.text();
-
-      // DOMParser로 HTML 내부의 모든 태그를 분석
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, 'text/html');
-
-      // 상대 경로를 절대 경로(워커 경유)로 변환하는 헬퍼 함수
-      const resolveProxyUrl = (rawPath) => {
-        if (!rawPath || rawPath.startsWith('data:') || rawPath.startsWith('blob:') || rawPath.startsWith('#')) {
-          return rawPath;
-        }
-        try {
-          // 원본 사이트 기준의 완전한 URL 생성 (예: /assets/index.css -> https://kartweb.app)
-          const fullTargetUrl = new URL(rawPath, targetUrl).href;
-          // 워커 프록시를 통해 해당 CSS/JS/에셋을 받아오도록 주소 변환
-          return `${WORKER_PROXY}/?url=${encodeURIComponent(fullTargetUrl)}`;
-        } catch (e) {
-          return rawPath;
-        }
-      };
-
-      // 1) 모든 CSS (<link rel="stylesheet"> 및 아이콘 등) 찾아서 경로 변환
-      doc.querySelectorAll('link[href]').forEach(link => {
-        const origHref = link.getAttribute('href');
-        link.setAttribute('href', resolveProxyUrl(origHref));
-      });
-
-      // 2) 모든 JS (<script src="...">) 찾아서 경로 변환
-      doc.querySelectorAll('script[src]').forEach(script => {
-        const origSrc = script.getAttribute('src');
-        script.setAttribute('src', resolveProxyUrl(origSrc));
-      });
-
-      // 3) 모든 이미지, 비디오, 소스 태그 찾아서 경로 변환
-      doc.querySelectorAll('[src]').forEach(el => {
-        if (el.tagName !== 'SCRIPT') {
-          el.setAttribute('src', resolveProxyUrl(el.getAttribute('src')));
-        }
-      });
-
-      // 4) [중요] 게임 내부에서 언어 변경 등으로 location.reload()를 호출할 때
-      // 부모 창(런처) 전체 화면이 풀리지 않고 iframe 내부만 다시 로드되도록 스크립트 주입
-      const interceptorScript = doc.createElement('script');
-      interceptorScript.textContent = `
-        (function() {
-          // top.location / parent.location 접근을 현재 프레임(self)으로 격리
-          try {
-            window.addEventListener('beforeunload', function() {
-              // 부모 런처에게 내부 새로고침 발생 알림
-              window.parent.postMessage({ type: 'INNER_RELOAD' }, '*');
-            });
-          } catch(e) {}
-        })();
-      `;
-      doc.head.prepend(interceptorScript);
-
-      // 완성된 HTML 문자열 반환
-      return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+    function redirectToWorker() {
+      if (isLoaded) return;
+      clearTimeout(loadTimer);
+      window.location.href = WORKER_PROXY;
     }
 
-    // 게임 실행 함수
-    async function launchGame(requestFullscreen = true) {
-      try {
-        startBtn.disabled = true;
-        
-        if (requestFullscreen && !document.fullscreenElement) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        }
-
-        // HTML + CSS + JS 경로가 모두 조립된 소스를 받아옴
-        const processedHtml = await fetchAndInjectAllResources(TARGET_ORIGIN);
-
-        startScreen.classList.add('hidden');
-        gameContainer.classList.add('active');
-        sessionStorage.setItem('kart_game_started', 'true');
-
-        // 조립된 HTML을 iframe에 직접 렌더링 (CSS/JS 모두 정상 작동)
-        gameFrame.srcdoc = processedHtml;
-
-      } catch (err) {
-        console.error(err);
-        statusText.textContent = `오류 발생: ${err.message}`;
-        startBtn.disabled = false;
+    // iframe 로드 완료 시 타이머 해제
+    gameFrame.addEventListener('load', () => {
+      // 빈 페이지(about:blank) 로드는 무시하고 실제 src 할당 후 로드만 처리
+      if (gameFrame.getAttribute('src')) {
+        isLoaded = true;
+        clearTimeout(loadTimer);
       }
-    }
+    });
 
-    // 시작 버튼 클릭
-    startBtn.addEventListener('click', () => launchGame(true));
+    // iframe 로드 에러 발생 시 즉시 직접 이동
+    gameFrame.addEventListener('error', () => {
+      redirectToWorker();
+    });
 
-    // 게임 내부에서 언어 변경 등으로 새로고침 신호(INNER_RELOAD)가 오면
-    // 전체 화면과 시작 버튼 상태는 그대로 둔 채 gameFrame만 다시 로드
-    window.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'INNER_RELOAD') {
-        console.log('게임 내부 새로고침 감지: 전체 화면을 유지한 채 게임만 다시 불러옵니다.');
-        launchGame(false);
+    startBtn.addEventListener('click', () => {
+      // 전체 화면 요청
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
       }
+
+      // 시작 화면 숨기고 iframe 컨테이너 표시
+      startScreen.classList.add('hidden');
+      gameContainer.classList.add('active');
+
+      // 타임아웃 타이머 시작 (5초 내에 load 이벤트가 없으면 직접 이동)
+      isLoaded = false;
+      loadTimer = setTimeout(() => {
+        redirectToWorker();
+      }, LOAD_TIMEOUT_MS);
+
+      // iframe에 워커 주소 직접 로드
+      gameFrame.src = WORKER_PROXY;
     });
   </script>
 </body>
